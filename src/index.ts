@@ -240,3 +240,11 @@ export function apply(ctx: HostContextLike, config: PrivacyGatewayConfig = {}): 
 
 /** Exported for tests: the same scan the observer uses. */
 export { scanDraft }
+
+/**
+ * The settings schema of the one plugin row: the host's settings service
+ * (`dsh-settings` / the shared config form the client writes `composer`
+ * through) reads it off the entry module. The gateway half declares it in
+ * src/gateway/config.ts; the merged main entry has to re-export it.
+ */
+export { Config } from './gateway/config.ts'
