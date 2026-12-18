@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect } from 'react'
+import type { ReactNode } from 'react'
 import { CATEGORY_ORDER } from '../detector/types.ts'
 import type { Translator } from '../kit.ts'
 import { scanDraft } from '../detector/engine.ts'
@@ -26,6 +27,10 @@ export interface SettingsSectionProps {
   readonly records?: RecordStore & { count?: () => number }
   /** The self-update controller; absent hides the About block. */
   readonly update?: UpdateController
+  /** The gateway's configuration form; absent hides the gateway settings. */
+  readonly gateway?: ReactNode
+  /** The whitewashing action for the gateway's own masking records. */
+  readonly clearGatewayRecords?: () => Promise<boolean>
 }
 
 /** The outcome of a confirmed clear, shown beside the button. */
@@ -101,10 +106,11 @@ function SwitchRow({
  * records takes two clicks: the first flips the button into its confirm state,
  * the second clears and reports how many records were removed.
  */
-export function SettingsSection({ t, store, records, dictionary, update }: SettingsSectionProps): JSX.Element {
+export function SettingsSection({ t, store, records, dictionary, update, gateway, clearGatewayRecords }: SettingsSectionProps): JSX.Element {
   const [settings, setSettings] = useState<Settings>(() => store.get())
   const [confirming, setConfirming] = useState(false)
   const [cleared, setCleared] = useState<ClearedState | null>(null)
+  const [gatewayClearFailed, setGatewayClearFailed] = useState(false)
 
   // Follow external store changes; unsubscribe on unmount. An unrelated
   // settings change disarms a pending clear confirmation.
@@ -125,12 +131,20 @@ export function SettingsSection({ t, store, records, dictionary, update }: Setti
     if (!confirming) {
       setConfirming(true)
       setCleared(null)
+      setGatewayClearFailed(false)
       return
     }
     const count = records.count?.()
     records.clear()
     setCleared({ count: count ?? null })
     setConfirming(false)
+    if (clearGatewayRecords !== undefined) {
+      setGatewayClearFailed(false)
+      void clearGatewayRecords().then(
+        (ok) => { if (!ok) setGatewayClearFailed(true) },
+        () => setGatewayClearFailed(true),
+      )
+    }
   }
 
   // Live preview of the replacement style: the sample draft is scanned with
@@ -303,6 +317,11 @@ export function SettingsSection({ t, store, records, dictionary, update }: Setti
                   {cleared.count !== null ? ` (${cleared.count})` : ''}
                 </span>
               )}
+              {gatewayClearFailed && (
+                <span className="dshgb-settings-status" role="alert">
+                  {t('settings.clearGatewayFailed')}
+                </span>
+              )}
             </div>
           </div>
         </SettingsCard>
@@ -325,6 +344,12 @@ export function SettingsSection({ t, store, records, dictionary, update }: Setti
             <span className="dshgb-set-language-value">{t('settings.languageHost')}</span>
           </div>
         </SettingsCard>
+
+        {gateway !== undefined && (
+          <div className="dshgb-set-gateway" style={{ gridColumn: '1 / -1' }}>
+            {gateway}
+          </div>
+        )}
       </div>
     </div>
   )

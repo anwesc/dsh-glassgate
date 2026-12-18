@@ -9,10 +9,12 @@
 - 规则内核（M3）：玻璃盒检测器作为网关 `Masker` 的互补 finder 接入，只补网关没有自有规则的类别 crypto / network / identity，映射成网关 kind 走同一值表与还原。
 - 占位符语义（跨层测试 5 条）：玻璃盒占位符不再脱敏也不还原；网关占位符可还原且二次脱敏幂等；同段文字里玻璃盒占位符保留、网关补打并还原自己的部分。
 - `cordis.patch.yml` 预设 `restoreLog: true`（按老大拍板：网关自己打的码在回复里还原）。
+- M2 配置统一：玻璃盒的 13 类开关、样式、同类编号、高熵级别、记录模式与 Host 观测成为 Cordis config 的 `composer` 段（volatile，热改，跨浏览器同步）；DSHG → 设置 直接渲染网关的 `ConfigSection`；旧的 `dshgb.settings.v1` 首次绑定 `ConfigForm` 时自动迁移一次并删键。
+- M2 记录：DSHG → 记录 增加「发送前脱敏 / 网关脱敏」来源切换；设置里的「清除记录」两击确认后同时清玻璃盒记录和网关记录（`reset` RPC），失败有提示。
 
 ### 已知未完成
 
-- M2 只做了界面合页：玻璃盒设置（localStorage）与网关配置（Cordis config）未合成单一数据源、未做迁移；两套记录（localStorage 掩码记录 / 网关 JSONL）未合并成一份模型。
+- M2 仍剩：记录底层仍是两套存储（localStorage 掩码记录 / 网关 JSONL），未合并成一份记录模型；网关 `keepDays` 不管理玻璃盒记录的保留。
 
 ## 0.3.13 — 2026-12-17
 

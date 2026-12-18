@@ -71,6 +71,23 @@ it('clears records only on the second click and reports the count', () => {
   expect(screen.getByLabelText('settings.clearRecords')).toBeTruthy()
 })
 
+it('clears the gateway records on the same confirmed action and reports a failure', async () => {
+  const base = createRecordStore(null, { now: () => 1, id: () => 'r' })
+  const store = createSettingsStore(null)
+  const gatewayClear = vi.fn(async () => false)
+
+  render(<SettingsSection t={t} store={store} records={base} clearGatewayRecords={gatewayClear} />)
+
+  fireEvent.click(screen.getByLabelText('settings.clearRecords'))
+  expect(gatewayClear).not.toHaveBeenCalled()
+  await act(async () => {
+    fireEvent.click(screen.getByLabelText('settings.clearConfirm'))
+    await Promise.resolve()
+  })
+  expect(gatewayClear).toHaveBeenCalledTimes(1)
+  expect(screen.getByText('settings.clearGatewayFailed')).toBeTruthy()
+})
+
 it('exposes translated accessible names', () => {
   const dict: Record<string, string> = {
     'category.phone': '手机号',
@@ -101,4 +118,3 @@ it('reflects external settings changes', () => {
 
   expect((screen.getByLabelText('settings.styleMask') as HTMLInputElement).checked).toBe(true)
 })
-

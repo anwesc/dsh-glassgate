@@ -5,7 +5,7 @@ import { createRecordStore, type RecordStore } from './store/records.ts'
 import { createDictionaryStore } from './store/dictionary.ts'
 import { createReceiptStore } from './store/receipts.ts'
 import { createSeamClient } from './store/seams.ts'
-import { createSettingsStore } from './store/settings.ts'
+import { createSettingsStore, type ComposerConfigForm } from './store/settings.ts'
 import { GlassboxPage } from './ui/GlassboxPage.tsx'
 import { GlassboxIcon } from './ui/GlassboxLogo.tsx'
 import { RedactBar } from './ui/RedactBar.tsx'
@@ -14,6 +14,9 @@ import { ShieldBadge } from './ui/ShieldBadge.tsx'
 import { ensureStyles, removeStyles } from './ui/styles.ts'
 import { applyGatewayClient } from '../gateway/client/index.ts'
 import { GatewayPanel } from '../gateway/client/GatewayPanel.ts'
+import { ConfigSection } from '../gateway/client/ConfigSection.ts'
+import { configForms, findNamespace } from '../gateway/client/panelConfig.ts'
+import { resetData } from '../gateway/client/rpc.ts'
 
 /** Slot services this client plugin cannot work without. */
 export const inject = ['slots', 'locale', 'connection']
@@ -125,6 +128,47 @@ export function apply(ctx: ContextLike): void {
     // Settings + mode-aware records; storage access is failure-tolerant.
     const storage = safeLocalStorage()
     const store = createSettingsStore(storage)
+    // The composer settings live in this plugin's own Cordis config (the
+    // `composer` object of the same row the gateway config uses). Follow the
+    // shared settings form when the host serves one; localStorage stays the
+    // fallback for a host without the settings service.
+    let stopMirror: (() => void) | undefined
+    const bindComposerConfig = (): void => {
+      stopMirror?.()
+      stopMirror = undefined
+      const forms = configForms.get()
+      if (forms === undefined) {
+        store.bindConfig(undefined)
+        return
+      }
+      let mirror: ReturnType<typeof forms.describe> | undefined
+      try {
+        mirror = forms.describe()
+      } catch {
+        mirror = undefined
+      }
+      if (mirror === undefined) {
+        store.bindConfig(undefined)
+        return
+      }
+      const resolve = (): void => {
+        try {
+          const view = mirror!.getSnapshot().view
+          const ns = view === undefined ? undefined : findNamespace(view.namespaces)
+          store.bindConfig(ns === undefined ? undefined : forms.get(ns) as unknown as ComposerConfigForm)
+        } catch {
+          store.bindConfig(undefined)
+        }
+      }
+      stopMirror = mirror.subscribe(resolve)
+      void Promise.resolve(mirror.ensure()).catch(() => {})
+      resolve()
+    }
+    disposers.push(configForms.subscribe(bindComposerConfig), () => {
+      stopMirror?.()
+      store.bindConfig(undefined)
+    })
+    bindComposerConfig()
     const records = createRecordsFacade(store, storage)
     const dictionary = createDictionaryStore(storage)
     const receipts = createReceiptStore()
@@ -178,9 +222,18 @@ export function apply(ctx: ContextLike): void {
     )))
     const sessions = ctx.get?.('sessions') as SessionsServiceLike | undefined
     const sessionSource = createSessionSource(sessions)
+    // The gateway half's own translator, for the two gateway components this
+    // page now carries: its configuration form and its records/outbound card.
+    const gatewayT = (ctx.locale !== undefined ? ctx.locale.bind('privacyGateway') : (key: string) => key) as Parameters<typeof ConfigSection>[0]['t']
+    const gatewayCtx = ctx as unknown as Parameters<typeof ConfigSection>[0]['ctx']
     disposers.push(ctx.slots.inject('main', () => ctx.slots.register(
       { name: 'main', key: PANEL_ID, label: () => t('nav') },
-      () => createElement(GlassboxPage, { t, store, records, dictionary, seams, sessionSource }),
+      () => createElement(GlassboxPage, {
+        t, store, records, dictionary, seams, sessionSource,
+        gatewaySettings: createElement(ConfigSection, { ctx: gatewayCtx, t: gatewayT }),
+        gatewayRecords: createElement(GatewayPanel, { ctx: gatewayCtx }),
+        clearGatewayRecords: async (): Promise<boolean> => (await resetData(gatewayCtx)).ok,
+      }),
     )))
     return () => {
       for (const dispose of disposers) dispose()

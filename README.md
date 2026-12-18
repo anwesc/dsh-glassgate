@@ -68,15 +68,16 @@ dsh plugin --profile <profile> add ./dsh-glassgate-1.0.0.tgz
 | `vendorView` / `recordContext` | `false` / `true` | 厂商视图 / 记录附带上下文 |
 | `showPanel` | `false` | 会话顶部显示隐私页签 |
 
-玻璃盒的客户端设置（总开关、13 个类别、替换样式、同类编号、高熵级别、记录模式、Host 观测）仍在 **DSHG → 设置**，存 `localStorage` 的 `dshgb.settings.v1`；自定义词典在 **DSHG → 词典**。
+玻璃盒的客户端设置（总开关、13 个类别、替换样式、同类编号、高熵级别、记录模式、Host 观测）在 **DSHG → 设置** 里编辑；它们已并入 Cordis config 的 `composer` 段（`dsh-glassgate` 行，volatile，热改、跨浏览器同步）。首次绑定表单时会把旧的 `localStorage` 快照（`dshgb.settings.v1`）迁移一次并删掉旧键；已有 `composer` 时不覆盖。表单不可用时回退到 `localStorage`。自定义词典在 **DSHG → 词典**（客户端存储）。
 
-> **还没做完（M2）**：这两处设置没有并成一份 Cordis config 单一数据源，也没有做 `dshgb.settings.v1` → config 的迁移；记录也仍是两套（玻璃盒 localStorage 掩码记录 + 网关的 JSONL 出站记录），只在界面上并排呈现。详见文末「已知边界」。
+> **M2 剩余**：记录的底层仍是两套存储（玻璃盒 localStorage 掩码记录 + 网关按天 JSONL 出站记录），界面与清空已统一，但没有合成一份记录模型。详见文末「已知边界」。
 
 ## 记录
 
 - 玻璃盒：`localStorage` 的 `dshgb.records.v1`，只存类别、时间、规则、掩码摘要与占位符，绝不存原文。
 - 网关：按天 JSONL，HMAC，保留期与体积上限，记录里是占位符不是真值；数据流图读宿主的 seams 观测。
 - 会话隐私页签把两边的统计并到一个页面（隐私视图 + 网关统计卡）。
+- DSHG → 记录 用「发送前脱敏 / 网关脱敏」来源切换；设置里的「清除记录」两击确认后会同时清掉玻璃盒记录和网关记录（`reset` RPC），失败会提示。
 
 ## 检测范围（发送前层，玻璃盒 282 条规则）
 
@@ -93,11 +94,11 @@ dsh plugin --profile <profile> add ./dsh-glassgate-1.0.0.tgz
 - Node `>=24.22.3`（网关要求，取严）。
 - DSH 引擎 `>=0.2.2-rc.1`。
 - 运行时依赖：`undici@8.12.4`（网关拦截层）。客户端 bundle 由宿主提供 React / Cordis。
-- 测试：vitest（盒侧 197）+ `node --test`（网关侧 721 + 新增跨层 5）。
+- 测试：vitest（盒侧 206）+ `node --test`（网关侧 721 + 新增跨层 5）。
 
 ## 已知边界
 
-- **M2 未完成**：玻璃盒设置（localStorage）与网关配置（Cordis config）仍是两处，尚未合成单一数据源；两套记录也没有合并成一份模型。
+- **M2 剩余**：记录底层仍是两套存储（玻璃盒 localStorage 掩码记录 + 网关按天 JSONL），未合成一份记录模型；网关的 `keepDays` 不管理玻璃盒记录的保留（后者按 200 条/会话、30 个会话截断）。设置已统一到 Cordis config 的 `composer` 段。
 - 玻璃盒层不自动替换、不拦截发送；保护生效的前提是你点了按钮。
 - 不做语义识别（姓名、地址、公司名）；只承诺规则表里的类别。
 - 高熵串默认只提示，避免误伤哈希与 Base64；大段草稿（>512KB）不自动扫描。

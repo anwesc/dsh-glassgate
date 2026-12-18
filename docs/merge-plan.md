@@ -1,9 +1,9 @@
-# dsh-glassgate 整合方案（v0.2，已实施 M1 + M3，M2 部分）
+# dsh-glassgate 整合方案（v0.2，已实施 M1 + M2 配置统一 + M3）
 
 - 日期：2026-12-18
 - 依据：dsh-glassbox 0.3.13（main，2026-12-17）、dsh-privacy-gateway 0.8.4（main，2026-12-12）
 - 状态：**已拍板**（名字 dsh-glassgate；composer 占位符不可还原；网关自动层可还原；一次做到 M3）。
-- 实施：M0/M1 基线合包完成 → M3 规则内核统一完成 → M2 只做了界面收口，设置与记录仍是两套数据源（未完成）。
+- 实施：M0/M1 基线合包完成 → M3 规则内核统一完成 → M2 完成配置统一（Cordis config 的 `composer` 段 + 一次性迁移）与记录界面/清空统一；记录存储仍分两层。
 
 > 实施记录见文末「实施状态（2026-12-18）」。
 
@@ -92,7 +92,7 @@ M1/M2 是大头但可控；M3 的规则合一单独拿出来评估，不绑死�
 | --- | --- | --- |
 | M0 基线 | 完成 | 以 glassbox 0.3.13 铺仓；gateway 0.8.4 的 host / client / 测试并入；`git` 提交 `7609f06`。 |
 | M1 合包共存 | 完成 | 单包 `dsh-glassgate@1.0.0`、单 Cordis 条目；host 一份入口同时挂网关引擎与玻璃盒观测；client 一份 `lib/client.js`；`conversation.view` 去重为一个「隐私」页签（网关统计卡嵌进玻璃盒隐私视图，`vendorView` 不再注册第二个页签）；配置页 / 统计卡 / `/privacy` 保留；包名相关行（`PACKAGE` / `ROW_ID` / 更新通道）已改。 |
-| M2 界面与配置统一 | **部分** | 只完成界面收口（一个 DSHG 侧栏页、一个会话隐私页签）。**未完成**：一份 Cordis config、localStorage → config 迁移、一份记录模型。 |
+| M2 界面与配置统一 | **基本完成** | 一份 Cordis config：玻璃盒设置成为 `dsh-glassgate` 行的 `composer` 段（volatile，热改，跨浏览器），旧 `dshgb.settings.v1` 首次绑定时自动迁移并删键；DSHG → 设置 直接渲染 `ConfigSection`。一个入口、一个设置页完成。记录：DSHG → 记录 的来源切换（发送前 / 网关），清除按钮同时清两边（`resetData`）。**未完成**：记录底层仍是两套存储，未合并成一份记录模型。 |
 | M3 内核统一 | 完成 | `src/gateway/redact/glassbox.ts` 互补 finder；kinds `IDENTITY` / `CRYPTO` / `NETWORK` / `DSN` / `SUSPICIOUS`；跨层测试 5 条。提交 `cd78b70`。 |
 | M4 发布 | 未开始 | 版本号已到 1.0.0；旧包 deprecate、迁移文档、npm 发布留给后续。 |
 
@@ -104,8 +104,17 @@ M1/M2 是大头但可控；M3 的规则合一单独拿出来评估，不绑死�
 - 开关：`identity` 跟 `personal`，`crypto` / `network` 跟 `secrets`。
 - 结果：网关 721 测试 714 过、7 个上游环境性失败（POSIX chmod / git 换行）；新增跨层 5 条全过；vitest 197 全过；`tsc` 三份 tsconfig 通过；`npm run build` 成功（host 568.89kB ESM + client 661.74kB CJS）。
 
-### 仍未完成（M2）
+### M2 现在做到哪
 
-1. **设置两处**：玻璃盒设置仍存 `localStorage`（`dshgb.settings.v1`），网关配置是 Cordis config（`dsh-glassgate` 行）。没有合成单一数据源，没有迁移。
-2. **记录两套**：玻璃盒 localStorage 掩码记录与网关按天 JSONL 记录各管各的；未合并成一份记录模型与保留策略，只在界面上并排。
-3. 因此原定验收「一个设置页、一份记录」未达成；README「已知边界」已如实写出。
+- **设置单一数据源**：`src/gateway/config.ts` 的 schema 新增 `composer`（volatile 对象）：13 类开关、style、numberPlaceholders、highEntropy、records、hostObserve，默认值与玻璃盒原默认一致。
+- **镜像 + 迁移**：`src/client/store/settings.ts` 的 `createSettingsStore(storage)` 新增 `bindConfig(form)`。绑定时订阅 `configForms` 传来的 `ConfigForm` 快照；写用 `mutate([{ op: 'set', path: ['composer'], value }])`。若 `user.composer` 还不存在且本地有 `dshgb.settings.v1`，迁移写一次后删旧键；已有 composer 不覆盖；写失败回滚到表单快照；表单不在时回退 localStorage。
+- **接线**：`src/client/index.ts` 通过 `configForms.get()` + `describe()` 找到本插件 namespace，订阅表单；把 `ConfigSection` 渲染进 DSHG → 设置，`GatewayPanel` 渲染进 DSHG → 记录。
+- **记录**：一个界面（来源切换：发送前脱敏 / 网关脱敏；网关卡内还有出站清单），一个入口；清除按钮两击确认后清 `dshgb.records.v1` 并调网关 `reset` RPC，失败有提示。
+- **仍未完成**：记录底层仍是两种存储（玻璃盒 localStorage 掩码记录 / 网关按天 JSONL），未合并成一份记录模型与统一保留天数；网关 `keepDays` 不管理玻璃盒记录的保留。
+
+### M2 验证
+
+- `npm run typecheck`：三份 tsconfig 通过。
+- `npx vitest run`：30 文件 / 206 条全过（新增 `tests/store/settings-config.test.ts` 8 条、`tests/client/settings-section.test.tsx` 1 条）。
+- `npm run test:gateway`：726 条 719 过，7 条同一批上游环境性失败。
+- `npm run build`：通过（host 570.18 kB ESM + client 672.16 kB CJS）。

@@ -35,6 +35,26 @@ export const EXCLUDE_PROVIDERS_DESCRIPTION = '不脱敏的 provider / Providers 
 /** showPanel's description: the client half also knows this plugin's settings by it (src/client/panelConfig.ts DESCRIPTION_MARK). */
 export const SHOW_PANEL_DESCRIPTION = '在会话顶部显示「隐私保护」标签页 / Show the Privacy tab at the top of the session'
 
+/** composer's description: the pre-send (glassbox) settings that share this one plugin row. */
+export const COMPOSER_DESCRIPTION = '发送前脱敏（玻璃盒）设置 / Composer-side (glassbox) settings'
+
+/**
+ * The glassbox half's settings, carried in this plugin's own Cordis config as
+ * the `composer` object. One row, one document: the client edits them through
+ * the settings mirror, the same way the gateway half's fields are edited.
+ * The values are the client's; the host only declares the shape so the
+ * settings service serves and validates it.
+ */
+export interface ComposerConfig {
+  enabled: boolean
+  categories: Record<string, boolean>
+  style: 'placeholder' | 'mask'
+  numberPlaceholders: boolean
+  highEntropy: 'off' | 'hint' | 'check'
+  records: 'persist' | 'session' | 'off'
+  hostObserve: boolean
+}
+
 /** A volatile config field as cordis hands it over (cosmokit `Volatile`): its current value on each get(). */
 export interface LiveValue<T> {
   get(): T | undefined
@@ -172,6 +192,13 @@ export interface PrivacyGatewayConfig {
    * switch updates without remounting the plugin.
    */
   showPanel?: boolean | LiveValue<boolean>
+  /**
+   * Composer-side (glassbox) settings: what the composer replaces before the
+   * text is sent, its replacement style and where its records live. Volatile
+   * as one object — the client writes it through the shared config form and
+   * the gateway half never remounts for it.
+   */
+  composer?: ComposerConfig | LiveValue<ComposerConfig>
 }
 
 /**
@@ -238,13 +265,38 @@ function settingsSchema(Schema: SchemaFactory): ConfigSchema {
     recordContext: Schema.boolean().default(true).volatile(),
     // volatile: the configuration page edits these live, without remounting the gateway (docs/adr/0017, 0021)
     showPanel: Schema.boolean().default(false).volatile().description(SHOW_PANEL_DESCRIPTION),
+    // The glassbox half's settings: one volatile object so the client's shared
+    // config form sees the whole section. The host gateway never reads it.
+    composer: Schema.object({
+      enabled: Schema.boolean().default(true),
+      categories: Schema.object({
+        phone: Schema.boolean().default(true),
+        idcard: Schema.boolean().default(true),
+        bankcard: Schema.boolean().default(true),
+        crypto: Schema.boolean().default(true),
+        dictionary: Schema.boolean().default(true),
+        email: Schema.boolean().default(true),
+        network: Schema.boolean().default(true),
+        identity: Schema.boolean().default(true),
+        apikey: Schema.boolean().default(true),
+        secret: Schema.boolean().default(true),
+        pem: Schema.boolean().default(true),
+        dsn: Schema.boolean().default(true),
+        suspicious: Schema.boolean().default(true),
+      }),
+      style: Schema.union(['placeholder', 'mask'] as const).default('placeholder'),
+      numberPlaceholders: Schema.boolean().default(true),
+      highEntropy: Schema.union(['off', 'hint', 'check'] as const).default('hint'),
+      records: Schema.union(['persist', 'session', 'off'] as const).default('persist'),
+      hostObserve: Schema.boolean().default(true),
+    }).volatile().description(COMPOSER_DESCRIPTION),
   }) as unknown as ConfigSchema
 }
 
 /** What the configuration page edits; absent on a host that does not resolve schemastery. */
 export const Config: ConfigSchema | undefined = schemaFactory === undefined ? undefined : settingsSchema(schemaFactory)
 
-export type ResolvedConfig = Required<Omit<PrivacyGatewayConfig, 'showPanel' | 'excludeProviders' | 'intercept' | 'egressHosts' | 'egressPersonal' | 'egressNonJson'>> & {
+export type ResolvedConfig = Required<Omit<PrivacyGatewayConfig, 'showPanel' | 'excludeProviders' | 'intercept' | 'egressHosts' | 'egressPersonal' | 'egressNonJson' | 'composer'>> & {
   showPanel: boolean
   excludeProviders: string[]
   intercept: Intercept

@@ -1648,6 +1648,9 @@ body[data-ds-dark-theme] .dshgb-page-card::after {
 }
 .dshgb-seg-btn[disabled] { opacity: 0.45; cursor: default; }
 
+.dshgb-page-source { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+.dshgb-page-card-gateway { padding: 0; }
+
 .dshgb-page-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .dshgb-page-filter {
   display: inline-flex;

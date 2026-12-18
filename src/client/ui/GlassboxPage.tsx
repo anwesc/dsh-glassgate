@@ -11,6 +11,7 @@
  * user first opening that session.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import type { ReactNode } from 'react'
 import { CATEGORY_ORDER } from '../detector/types.ts'
 import type { Category } from '../detector/types.ts'
 import type { SessionSource, Translator } from '../kit.ts'
@@ -54,6 +55,12 @@ export interface GlassboxPageProps {
   readonly seams: SeamClient
   /** The host's retained session, when the shell exposes its session list. */
   readonly sessionSource?: SessionSource | undefined
+  /** The gateway's configuration form, rendered inside the Settings tab. */
+  readonly gatewaySettings?: ReactNode
+  /** The gateway's own records/outbound card, rendered inside the Records tab. */
+  readonly gatewayRecords?: ReactNode
+  /** Clears the gateway's masking records alongside the composer-side ones. */
+  readonly clearGatewayRecords?: () => Promise<boolean>
 }
 
 /** Follow the settings store so the overview ring and toggles stay live. */
@@ -324,9 +331,14 @@ interface RecordsProps {
   readonly t: Translator
   readonly records: RecordStore
   readonly sessionId: string | undefined
+  readonly gateway?: ReactNode
 }
 
-function RecordsTab({ t, records, sessionId }: RecordsProps): JSX.Element {
+function RecordsTab({ t, records, sessionId, gateway }: RecordsProps): JSX.Element {
+  // Two record sources, one tab: the composer-side redaction log (this plugin's
+  // own store) and the gateway's request log. Both are shown under Records so
+  // a session has a single place to look.
+  const [source, setSource] = useState<'composer' | 'gateway'>('composer')
   const [filter, setFilter] = useState<Category | 'all'>('all')
   // `all` is the default: records persist in localStorage, and scoping to the
   // retained session (which is empty right after a restart) hid every record
@@ -343,8 +355,45 @@ function RecordsTab({ t, records, sessionId }: RecordsProps): JSX.Element {
     : all.filter((record) => record.items.some((item) => item.category === filter))
   const items = itemCount(all)
 
+  const sourceSwitch = gateway === undefined
+    ? null
+    : (
+        <div className="dshgb-page-source">
+          <div className="dshgb-seg" role="group" aria-label={t('page.records.source.aria')}>
+            <button
+              type="button"
+              className="dshgb-seg-btn"
+              aria-pressed={source === 'composer'}
+              data-active={source === 'composer' ? 'true' : undefined}
+              onClick={() => { setSource('composer') }}
+            >
+              {t('page.records.source.composer')}
+            </button>
+            <button
+              type="button"
+              className="dshgb-seg-btn"
+              aria-pressed={source === 'gateway'}
+              data-active={source === 'gateway' ? 'true' : undefined}
+              onClick={() => { setSource('gateway') }}
+            >
+              {t('page.records.source.gateway')}
+            </button>
+          </div>
+        </div>
+      )
+
+  if (gateway !== undefined && source === 'gateway') {
+    return (
+      <>
+        {sourceSwitch}
+        <div className="dshgb-page-card dshgb-page-card-gateway">{gateway}</div>
+      </>
+    )
+  }
+
   return (
     <>
+      {sourceSwitch}
       <div className="dshgb-page-stats dshgb-page-stats-3">
         <div className="dshgb-page-stat" data-tone="violet">
           <span className="dshgb-page-stat-icon" aria-hidden="true"><StatIcon kind="records" /></span>
@@ -592,6 +641,9 @@ export function GlassboxPage({
   dictionary,
   seams,
   sessionSource,
+  gatewaySettings,
+  gatewayRecords,
+  clearGatewayRecords,
 }: GlassboxPageProps): JSX.Element {
   const [page, setPage] = useState<PageId>('overview')
   const update = useUpdateController(t)
@@ -608,7 +660,7 @@ export function GlassboxPage({
       case 'overview':
         return <OverviewTab t={t} store={store} records={records} seams={seams} sessionId={sessionId} onNavigate={navigate} />
       case 'records':
-        return <RecordsTab t={t} records={records} sessionId={sessionId} />
+        return <RecordsTab t={t} records={records} sessionId={sessionId} gateway={gatewayRecords} />
       case 'flow':
         return <FlowTab t={t} store={store} seams={seams} sessionId={sessionId} />
       case 'dictionary':
@@ -624,7 +676,13 @@ export function GlassboxPage({
           </div>
         )
       case 'settings':
-        return <SettingsSection t={t} store={store} records={records} update={update} />
+        return (
+          <SettingsSection
+            t={t} store={store} records={records} update={update}
+            gateway={gatewaySettings}
+            clearGatewayRecords={clearGatewayRecords}
+          />
+        )
       case 'feedback':
         return <FeedbackTab t={t} fromPage={page} />
     }
