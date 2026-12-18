@@ -9,6 +9,10 @@ import {
   type ComposerConfigOp,
   type Settings,
 } from '../../src/client/store/settings.ts'
+import {
+  DICTIONARY_KEY,
+  createDictionaryStore,
+} from '../../src/client/store/dictionary.ts'
 
 /** localStorage stand-in that also supports the cleanup `removeItem`. */
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -170,5 +174,75 @@ describe('composer settings as part of the plugin config', () => {
       ...DEFAULT_SETTINGS,
       categories: { ...DEFAULT_SETTINGS.categories, phone: false },
     })
+    expect(decodeComposer({ dictionary: 'nope' })?.dictionary).toEqual([])
+  })
+
+  it('carries the dictionary in composer.dictionary and saves edits through the form', async () => {
+    const fake = createFakeForm()
+    const store = createSettingsStore(null)
+    store.bindConfig(fake.form)
+    const dictionary = createDictionaryStore(null, store)
+
+    expect(dictionary.get()).toEqual([])
+    expect(dictionary.add({ value: 'Project Bluebird', category: 'identity', note: '项目' })).toBe(true)
+    expect(dictionary.get()).toEqual([{ value: 'Project Bluebird', category: 'identity', note: '项目' }])
+    await flush()
+    expect(fake.writes).toHaveLength(1)
+    expect(fake.writes[0]).toEqual([{ op: 'set', path: ['composer'], value: composerValue(store.get()) }])
+    expect((fake.writes[0]?.[0]?.value as Settings).dictionary).toEqual([
+      { value: 'Project Bluebird', category: 'identity', note: '项目' },
+    ])
+
+    dictionary.remove('Project Bluebird')
+    await flush()
+    expect(fake.writes).toHaveLength(2)
+    expect((fake.writes[1]?.[0]?.value as Settings).dictionary).toEqual([])
+    expect(store.get().dictionary).toEqual([])
+  })
+
+  it('migrates a legacy localStorage dictionary into the config once, then drops it', async () => {
+    const legacy = [{ value: 'Project Bluebird', category: 'identity', note: '项目' }]
+    const { mem, storage } = memoryStorage({ [DICTIONARY_KEY]: JSON.stringify(legacy) })
+    const fake = createFakeForm()
+    const store = createSettingsStore(storage as never)
+    expect(store.get().dictionary).toEqual(legacy)
+    store.bindConfig(fake.form)
+    expect(fake.writes).toHaveLength(1)
+    expect((fake.writes[0]?.[0]?.value as Settings).dictionary).toEqual(legacy)
+    await flush()
+    expect(mem.has(DICTIONARY_KEY)).toBe(false)
+    expect((fake.form.getSnapshot().value as { composer: Settings }).composer.dictionary).toEqual(legacy)
+  })
+
+  it('keeps the config dictionary when it already has entries and drops the stale localStorage copy', () => {
+    const { mem, storage } = memoryStorage({
+      [DICTIONARY_KEY]: JSON.stringify([{ value: 'Old Term', category: 'dictionary' }]),
+    })
+    const fake = createFakeForm({
+      composer: { dictionary: [{ value: 'New Term', category: 'identity' }] },
+    })
+    const store = createSettingsStore(storage as never)
+    store.bindConfig(fake.form)
+    expect(fake.writes).toHaveLength(0)
+    expect(store.get().dictionary).toEqual([{ value: 'New Term', category: 'identity' }])
+    expect(mem.has(DICTIONARY_KEY)).toBe(false)
+  })
+
+  it('migrates a legacy settings snapshot and a legacy dictionary together', async () => {
+    const legacyDictionary = [{ value: 'Project Bluebird', category: 'identity' }]
+    const { mem, storage } = memoryStorage({
+      [SETTINGS_KEY]: JSON.stringify({ ...DEFAULT_SETTINGS, style: 'mask' }),
+      [DICTIONARY_KEY]: JSON.stringify(legacyDictionary),
+    })
+    const fake = createFakeForm()
+    const store = createSettingsStore(storage as never)
+    store.bindConfig(fake.form)
+    expect(fake.writes).toHaveLength(1)
+    const composer = fake.writes[0]?.[0]?.value as Settings
+    expect(composer.style).toBe('mask')
+    expect(composer.dictionary).toEqual(legacyDictionary)
+    await flush()
+    expect(mem.has(SETTINGS_KEY)).toBe(false)
+    expect(mem.has(DICTIONARY_KEY)).toBe(false)
   })
 })

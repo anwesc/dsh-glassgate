@@ -23,7 +23,10 @@ test('every field the page edits is volatile, so the settings service lets it be
 
 test('the gateway rebuilds from every volatile field the page edits, the layer among them', () => {
   const page: string[] = FIELDS.map((f) => f.key).filter((k) => k !== 'showPanel' && k !== 'excludeProviders')
-  assert.deepEqual([...page].sort(), [...LIVE_FIELDS].sort())
+  // `words` is the old list: no longer on the page (the shared dictionary is
+  // in composer and reaches the gateway through `words`), but still live.
+  assert.deepEqual([...page].sort(), [...LIVE_FIELDS].filter((k) => k !== 'words').sort())
+  assert.ok(LIVE_FIELDS.includes('words'))
 })
 
 test('every field, choice and group has its words in both languages', () => {
@@ -103,9 +106,8 @@ test('a folded group’s summary follows the settings, falling back to the defau
   assert.deepEqual(keys('mask', { personal: true, shape: true, toolGuard: 'warn', restoreLog: true }), ['cfg.s.intercept.dispatcher', 'cfg.s.secrets', 'cfg.s.personal', 'cfg.s.shape', 'cfg.s.toolGuard.warn', 'cfg.s.restoreLog'])
   // the layer is said first, for under llm/stream two of the switches below do nothing
   assert.deepEqual(keys('mask', { intercept: 'stream' }), ['cfg.s.intercept.stream', 'cfg.s.secrets', 'cfg.s.toolGuard.off'])
-  assert.deepEqual(groupSummary('lists', { words: ['a', 'b'] }), [
-    { key: 'cfg.s.words', params: { n: 2 } },
-    { key: 'cfg.s.allow', params: { n: 0 } },
+  assert.deepEqual(groupSummary('lists', { allow: ['a', 'b'] }), [
+    { key: 'cfg.s.allow', params: { n: 2 } },
   ])
   assert.deepEqual(groupSummary('record', { keepDays: 7 }), [{ key: 'cfg.s.record', params: { n: 7 } }])
   assert.deepEqual(keys('record', { record: false, vendorView: true }), ['cfg.s.recordOff', 'cfg.s.vendorView'])
@@ -138,7 +140,7 @@ const field = (k: FieldSpec['key']): FieldSpec => FIELDS.find((f) => f.key === k
 
 test('the changes that send content as it is or delete kept data are the ones confirmed', () => {
   const risky = FIELDS.filter((f) => f.risk).map((f) => `${f.key}:${f.risk}`)
-  assert.deepEqual(risky.sort(), ['allow:send', 'egressHosts:send', 'egressNonJson:send', 'egressPersonal:send', 'enabled:send', 'excludeProviders:send', 'keepDays:delete', 'maskKeys:send', 'personal:send', 'record:delete', 'restoreLog:log', 'secrets:send', 'vendorView:delete', 'words:send'])
+  assert.deepEqual(risky.sort(), ['allow:send', 'egressHosts:send', 'egressNonJson:send', 'egressPersonal:send', 'enabled:send', 'excludeProviders:send', 'keepDays:delete', 'maskKeys:send', 'personal:send', 'record:delete', 'restoreLog:log', 'secrets:send', 'vendorView:delete'])
   // a switch only when turned off, from its default too
   assert.deepEqual(riskOf(field('enabled'), undefined, false), { risk: 'send' })
   assert.equal(riskOf(field('enabled'), false, true), undefined)
@@ -163,9 +165,6 @@ test('the changes that send content as it is or delete kept data are the ones co
   assert.equal(riskOf(field('allow'), ['Ab'], ['ab']), undefined)
   assert.deepEqual(riskOf(field('excludeProviders'), [], ['openai']), { risk: 'send', added: ['openai'] })
   assert.equal(riskOf(field('excludeProviders'), ['openai'], []), undefined)
-  assert.deepEqual(riskOf(field('words'), ['a', 'b'], ['b']), { risk: 'send', removed: ['a'] })
-  assert.equal(riskOf(field('words'), ['a'], ['a', 'b']), undefined)
-  assert.equal(riskOf(field('words'), ['a'], ['a']), undefined)
   // a count only when it gets smaller
   assert.deepEqual(riskOf(field('keepDays'), undefined, 7), { risk: 'delete', from: 30, to: 7 })
   assert.equal(riskOf(field('keepDays'), 7, 30), undefined)
@@ -209,7 +208,7 @@ test('a write the host refuses drops the ones queued behind it and says so', asy
   const { calls, send } = manual()
   const q = new WriteQueue(send)
   const a = q.write('enabled', false)
-  const b = q.write('words', ['x'])
+  const b = q.write('allow', ['x'])
   calls[0]?.answer(false)
   assert.deepEqual(await Promise.all([a, b]), [false, false])
   assert.equal(calls.length, 1)

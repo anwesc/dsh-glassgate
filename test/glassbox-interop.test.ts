@@ -12,6 +12,7 @@ import { randomBytes } from 'node:crypto'
 import { ValueTable } from '../src/gateway/redact/known.ts'
 import { Masker } from '../src/gateway/redact/mask.ts'
 import { Restorer } from '../src/gateway/redact/restore.ts'
+import { Config, resolveConfig } from '../src/gateway/config.ts'
 
 const WALLET = '0x52908400098527886E0F7030069857D2E4169EE7'
 const base = { secrets: true, personal: true, protectEnvBlock: true, protectTools: true }
@@ -73,4 +74,34 @@ test('in one text only the gateway-masked remainder is restored', () => {
   const restored = new Restorer(table).restoreText(`回复：${out.text}`)
   assert.equal(restored, '回复：联系【手机号】，服务器 8.8.8.8')
   assert.ok(!restored.includes('⟦DSH_REDACTED:'))
+})
+
+test('one dictionary: composer.dictionary reaches the gateway as TERM words', () => {
+  const parsed = Config!({ composer: { dictionary: [{ value: 'Project Bluebird', category: 'identity', note: '项目' }] } } as never)
+  const cfg = resolveConfig(parsed as never)
+  assert.deepEqual(cfg.words, ['Project Bluebird'])
+  const { table, masker } = masking({ words: cfg.words })
+  const out = masker.maskText('the Project Bluebird ships Friday')
+  assert.equal(out.n, 1)
+  assert.equal(out.hits[0]?.kind, 'TERM')
+  assert.equal(out.hits[0]?.by, 'word')
+  assert.equal(new Restorer(table).restoreText(out.text), 'the Project Bluebird ships Friday')
+})
+
+test('the old words list still works and joins the dictionary without duplicates', () => {
+  assert.deepEqual(
+    resolveConfig({
+      words: ['Acme', 'Acme'],
+      composer: { dictionary: [{ value: 'Acme', category: 'dictionary' }, { value: 'Beta', category: 'identity' }] } as never,
+    }).words,
+    ['Acme', 'Beta'],
+  )
+  // Malformed dictionary entries are ignored; the legacy list is not.
+  assert.deepEqual(
+    resolveConfig({
+      words: ['Legacy'],
+      composer: { dictionary: [{ value: '', category: 'dictionary' }, { value: 'x', category: 'nope' }, 'junk'] } as never,
+    }).words,
+    ['Legacy'],
+  )
 })

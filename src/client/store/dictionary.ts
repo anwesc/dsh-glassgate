@@ -1,65 +1,40 @@
-import type { Category } from '../detector/types.ts'
+import {
+  DICTIONARY_KEY,
+  DICTIONARY_MAX,
+  normalizeDictionaryCategory,
+  sanitizeDictionary,
+  type DictionaryEntry,
+} from '../../shared/dictionary.ts'
 
-/** One user-declared sensitive term. */
-export interface DictionaryEntry {
-  /** The literal text to match; compared case-insensitively. */
-  readonly value: string
-  /** Which category the hit reports as. */
-  readonly category: Category | 'dictionary'
-  /** Optional note shown in the tooltip (`【自定义：note】`). */
-  readonly note?: string
-}
-
-/** localStorage key the dictionary lives under. */
-export const DICTIONARY_KEY = 'dshgb.dictionary.v1'
-
-/** Hard cap: a dictionary is a short list of team-specific terms. */
-export const DICTIONARY_MAX = 500
+export {
+  DICTIONARY_KEY,
+  DICTIONARY_MAX,
+  DICTIONARY_VALUE_MAX,
+  isValidDictionaryEntry,
+  normalizeDictionaryCategory,
+  sanitizeDictionary,
+  type DictionaryCategory,
+  type DictionaryEntry,
+} from '../../shared/dictionary.ts'
 
 export type DictionaryStorage = Pick<Storage, 'getItem' | 'setItem'>
 
-/** Minimal structural shape a persisted entry must have. */
-const CATEGORIES = new Set([
-  'phone', 'idcard', 'bankcard', 'crypto', 'email', 'network',
-  'identity', 'apikey', 'secret', 'pem', 'dsn', 'suspicious', 'dictionary',
-])
-
-/** Whether a parsed value is a usable entry. */
-function isValidEntry(value: unknown): value is DictionaryEntry {
-  if (value === null || typeof value !== 'object') return false
-  const candidate = value as Partial<DictionaryEntry>
-  if (typeof candidate.value !== 'string' || candidate.value.length === 0) return false
-  if (candidate.value.length > 200) return false
-  if (typeof candidate.category !== 'string' || !CATEGORIES.has(candidate.category)) return false
-  if (candidate.note !== undefined && typeof candidate.note !== 'string') return false
-  return true
-}
-
-/** Deep-copies valid entries out of an unknown payload, capping the count. */
-function sanitize(parsed: unknown): DictionaryEntry[] {
-  if (!Array.isArray(parsed)) return []
-  const seen = new Set<string>()
-  const entries: DictionaryEntry[] = []
-  for (const raw of parsed) {
-    if (!isValidEntry(raw)) continue
-    const key = raw.value.toLowerCase()
-    if (seen.has(key)) continue
-    seen.add(key)
-    entries.push({
-      value: raw.value,
-      category: raw.category,
-      ...(raw.note !== undefined && raw.note !== '' ? { note: raw.note } : {}),
-    })
-    if (entries.length >= DICTIONARY_MAX) break
-  }
-  return entries
+/**
+ * The part of the settings store the dictionary needs. The settings store's
+ * `Settings` satisfies it: one dictionary, carried in the plugin's Cordis
+ * config next to the other composer settings.
+ */
+export interface DictionarySettings {
+  get(): { readonly dictionary: readonly DictionaryEntry[] }
+  set(patch: { dictionary: DictionaryEntry[] }): void
+  subscribe(fn: (state: { readonly dictionary: readonly DictionaryEntry[] }) => void): () => void
 }
 
 /**
- * localStorage-backed dictionary store. Storage is optional and every access
- * is failure-tolerant, matching the settings store's discipline.
+ * Standalone store: the pre-config behaviour, localStorage-backed with an
+ * in-memory fallback. Storage is optional and every access is failure-tolerant.
  */
-export function createDictionaryStore(storage: DictionaryStorage | null) {
+function createLocalDictionaryStore(storage: DictionaryStorage | null): DictionaryStore {
   let entries: DictionaryEntry[] = load(storage)
   const subscribers = new Set<(list: readonly DictionaryEntry[]) => void>()
 
@@ -77,10 +52,14 @@ export function createDictionaryStore(storage: DictionaryStorage | null) {
     try {
       const raw = storage.getItem(DICTIONARY_KEY)
       if (raw === null) return []
-      return sanitize(JSON.parse(raw))
+      return sanitizeDictionary(JSON.parse(raw))
     } catch {
       return []
     }
+  }
+
+  function announce(): void {
+    for (const fn of subscribers) fn(entries)
   }
 
   return {
@@ -93,31 +72,31 @@ export function createDictionaryStore(storage: DictionaryStorage | null) {
       if (entries.some((candidate) => candidate.value.toLowerCase() === value.toLowerCase())) return false
       const next: DictionaryEntry = {
         value,
-        category: CATEGORIES.has(entry.category) ? entry.category : 'dictionary',
+        category: normalizeDictionaryCategory(entry.category),
         ...(entry.note !== undefined && entry.note !== '' ? { note: entry.note } : {}),
       }
-      entries = [...entries, next].slice(-DICTIONARY_MAX)
+      entries = sanitizeDictionary([...entries, next].slice(-DICTIONARY_MAX))
       persist()
-      for (const fn of subscribers) fn(entries)
+      announce()
       return true
     },
     remove(value: string): void {
       entries = entries.filter((candidate) => candidate.value !== value)
       persist()
-      for (const fn of subscribers) fn(entries)
+      announce()
     },
     clear(): void {
       entries = []
       persist()
-      for (const fn of subscribers) fn(entries)
+      announce()
     },
     /** Replaces the whole dictionary from an imported payload. */
     import(parsed: unknown): number {
-      const incoming = sanitize(parsed)
+      const incoming = sanitizeDictionary(parsed)
       if (incoming.length === 0) return 0
       entries = incoming
       persist()
-      for (const fn of subscribers) fn(entries)
+      announce()
       return incoming.length
     },
     subscribe(fn: (list: readonly DictionaryEntry[]) => void): () => void {
@@ -129,4 +108,83 @@ export function createDictionaryStore(storage: DictionaryStorage | null) {
   }
 }
 
-export type DictionaryStore = ReturnType<typeof createDictionaryStore>
+/**
+ * Config-backed store: the settings store's `dictionary` is the single source
+ * of truth (the plugin's Cordis config), and every edit goes through its
+ * `set`, which writes the whole composer section. No localStorage of its own.
+ */
+function createConfigDictionaryStore(settings: DictionarySettings): DictionaryStore {
+  let entries: readonly DictionaryEntry[] = settings.get().dictionary
+  const subscribers = new Set<(list: readonly DictionaryEntry[]) => void>()
+
+  function sync(): void {
+    const next = settings.get().dictionary
+    if (next === entries) return
+    entries = next
+    for (const fn of subscribers) fn(entries)
+  }
+
+  settings.subscribe(sync)
+
+  function write(next: DictionaryEntry[]): void {
+    settings.set({ dictionary: next })
+    sync()
+  }
+
+  return {
+    get(): readonly DictionaryEntry[] {
+      return entries
+    },
+    add(entry: Omit<DictionaryEntry, 'note'> & { note?: string }): boolean {
+      const value = entry.value.trim()
+      if (value.length === 0 || value.length > 200) return false
+      if (entries.some((candidate) => candidate.value.toLowerCase() === value.toLowerCase())) return false
+      const next: DictionaryEntry = {
+        value,
+        category: normalizeDictionaryCategory(entry.category),
+        ...(entry.note !== undefined && entry.note !== '' ? { note: entry.note } : {}),
+      }
+      write([...entries, next].slice(-DICTIONARY_MAX))
+      return true
+    },
+    remove(value: string): void {
+      write(entries.filter((candidate) => candidate.value !== value))
+    },
+    clear(): void {
+      write([])
+    },
+    import(parsed: unknown): number {
+      const incoming = sanitizeDictionary(parsed)
+      if (incoming.length === 0) return 0
+      write(incoming)
+      return incoming.length
+    },
+    subscribe(fn: (list: readonly DictionaryEntry[]) => void): () => void {
+      subscribers.add(fn)
+      return () => {
+        subscribers.delete(fn)
+      }
+    },
+  }
+}
+
+/**
+ * The dictionary store.
+ *
+ * With a settings store the dictionary lives in the plugin's Cordis config
+ * (`composer.dictionary`) and both the composer and the gateway host read the
+ * same entries. Without one (tests, degraded hosts) it keeps the original
+ * localStorage-backed behaviour.
+ */
+export function createDictionaryStore(storage: DictionaryStorage | null, settings?: DictionarySettings): DictionaryStore {
+  return settings === undefined ? createLocalDictionaryStore(storage) : createConfigDictionaryStore(settings)
+}
+
+export type DictionaryStore = {
+  get(): readonly DictionaryEntry[]
+  add(entry: Omit<DictionaryEntry, 'note'> & { note?: string }): boolean
+  remove(value: string): void
+  clear(): void
+  import(parsed: unknown): number
+  subscribe(fn: (list: readonly DictionaryEntry[]) => void): () => void
+}

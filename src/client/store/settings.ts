@@ -1,6 +1,7 @@
 import type { ReplaceStyle } from '../detector/replace.ts'
 import type { Category } from '../detector/types.ts'
 import { DEFAULT_RETENTION, retentionOf, type RetentionPolicy } from '../../shared/privacyRecord.ts'
+import { DICTIONARY_KEY, sanitizeDictionary, type DictionaryEntry } from '../../shared/dictionary.ts'
 
 /** Persisted, user-editable settings for the redaction client. */
 export interface Settings {
@@ -12,6 +13,12 @@ export interface Settings {
   records: 'persist' | 'session' | 'off'
   /** Ask the host half for seam counts (tool/model traffic); counts only. */
   hostObserve: boolean
+  /**
+   * One custom dictionary for both layers: the composer's pre-send scan and
+   * the gateway host's egress masker read this same list (the host treats the
+   * values as its TERM words).
+   */
+  dictionary: DictionaryEntry[]
 }
 
 /** localStorage key the settings snapshot lives under (the pre-config source, and the fallback when no settings service is there). */
@@ -41,6 +48,7 @@ export const DEFAULT_SETTINGS: Settings = {
   numberPlaceholders: true,
   highEntropy: 'hint',
   records: 'persist',
+  dictionary: [],
 }
 
 /** Shape of the storage the store degrades gracefully around. */
@@ -70,7 +78,7 @@ export interface ComposerConfigForm {
 
 /** Fresh copy of the defaults (categories included). */
 function defaultsSnapshot(): Settings {
-  return { ...DEFAULT_SETTINGS, categories: { ...DEFAULT_SETTINGS.categories } }
+  return { ...DEFAULT_SETTINGS, categories: { ...DEFAULT_SETTINGS.categories }, dictionary: [] }
 }
 
 /**
@@ -91,6 +99,7 @@ function mergeSettings(base: Settings, patch: Partial<Settings>): Settings {
     patchCategories !== undefined && typeof patchCategories === 'object'
       ? { ...merged.categories, ...patchCategories }
       : { ...base.categories }
+  if (patch.dictionary !== undefined) merged.dictionary = sanitizeDictionary(patch.dictionary)
   return merged
 }
 
@@ -145,12 +154,17 @@ export function decodeComposer(section: unknown): Settings | undefined {
   if (c.highEntropy === 'off' || c.highEntropy === 'hint' || c.highEntropy === 'check') out.highEntropy = c.highEntropy
   if (c.records === 'persist' || c.records === 'session' || c.records === 'off') out.records = c.records
   if (typeof c.hostObserve === 'boolean') out.hostObserve = c.hostObserve
+  out.dictionary = sanitizeDictionary(c.dictionary)
   return out
 }
 
 /** The plain `composer` object a config write carries (what the host's schema validates). */
 export function composerValue(settings: Settings): Record<string, unknown> {
-  return { ...settings, categories: { ...settings.categories } } as unknown as Record<string, unknown>
+  return {
+    ...settings,
+    categories: { ...settings.categories },
+    dictionary: settings.dictionary.map((entry) => ({ ...entry })),
+  } as unknown as Record<string, unknown>
 }
 
 /** Whether the user layer already has a `composer` object (so migration must not run). */
@@ -163,6 +177,7 @@ function persistSettings(storage: SettingsStorage | null, settings: Settings): v
   if (storage === null) return
   try {
     storage.setItem(SETTINGS_KEY, JSON.stringify(settings))
+    clearStoredDictionary(storage)
   } catch {
     // Ignore: settings keep working in memory.
   }
@@ -178,6 +193,36 @@ function clearStoredSettings(storage: SettingsStorage | null): void {
     else storage.setItem(SETTINGS_KEY, 'null')
   } catch {
     // Ignore: nothing more to clean, the user layer already holds the settings.
+  }
+}
+
+/** The pre-config dictionary snapshot, if any is left in localStorage. */
+function storedDictionary(storage: SettingsStorage | null): DictionaryEntry[] {
+  if (storage === null) return []
+  let raw: string | null
+  try {
+    raw = storage.getItem(DICTIONARY_KEY)
+  } catch {
+    return []
+  }
+  if (raw === null) return []
+  try {
+    return sanitizeDictionary(JSON.parse(raw))
+  } catch {
+    return []
+  }
+}
+
+/** Drops the legacy dictionary snapshot once the config is the source of truth. */
+function clearStoredDictionary(storage: SettingsStorage | null): void {
+  if (storage === null) return
+  try {
+    const removable = storage as SettingsStorage & { removeItem?: (key: string) => void }
+    if (typeof removable.removeItem === 'function') removable.removeItem(DICTIONARY_KEY)
+    // A storage without removeItem: a non-array value reads as "nothing stored".
+    else storage.setItem(DICTIONARY_KEY, 'null')
+  } catch {
+    // Ignore: the config now holds the dictionary.
   }
 }
 
@@ -226,6 +271,7 @@ export function createSettingsStore(storage: SettingsStorage | null) {
       if (ok) {
         // The config holds the settings now: the legacy copy must not survive.
         clearStoredSettings(storage)
+        clearStoredDictionary(storage)
         return
       }
       // Refused: the still-current snapshot is the truth; show it again.
@@ -275,10 +321,25 @@ export function createSettingsStore(storage: SettingsStorage | null) {
     // the config, unless the user layer already carries composer settings.
     if (!migrationTried) {
       migrationTried = true
+      const legacyDictionary = storedDictionary(storage)
       if (!userHasComposer(snap.user) && snap.writable !== false) {
         const legacy = storedSettings(storage)
         if (legacy !== undefined) {
           settings = mergeSettings(defaultsSnapshot(), legacy)
+          if (settings.dictionary.length === 0 && legacyDictionary.length > 0) settings.dictionary = legacyDictionary
+          notify()
+          writeComposer(settings)
+          return
+        }
+      }
+      // The composer settings may already live in config (the previous version
+      // did not put the dictionary there): bring a legacy dictionary over when
+      // the config has none, and drop the stale copy when it does.
+      if (legacyDictionary.length > 0) {
+        if (decoded.dictionary.length > 0) {
+          clearStoredDictionary(storage)
+        } else if (snap.writable !== false) {
+          settings = { ...decoded, dictionary: legacyDictionary }
           notify()
           writeComposer(settings)
           return
@@ -354,5 +415,10 @@ export function createSettingsStore(storage: SettingsStorage | null) {
 function loadSettings(storage: SettingsStorage | null): Settings {
   const base = defaultsSnapshot()
   const stored = storedSettings(storage)
-  return stored === undefined ? base : mergeSettings(base, stored)
+  const settings = stored === undefined ? base : mergeSettings(base, stored)
+  if (settings.dictionary.length === 0) {
+    const legacy = storedDictionary(storage)
+    if (legacy.length > 0) settings.dictionary = legacy
+  }
+  return settings
 }

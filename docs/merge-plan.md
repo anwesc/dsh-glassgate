@@ -118,3 +118,10 @@ M1/M2 是大头但可控；M3 的规则合一单独拿出来评估，不绑死�
 - `npx vitest run`：34 文件 / 217 条全过（本轮新增 `tests/shared/privacy-record.test.ts` 5 条、`tests/store/records-retention.test.ts` 2 条、`tests/store/settings-retention.test.ts` 1 条、`tests/client/glassbox-records-merged.test.tsx` 3 条；上一轮 `tests/store/settings-config.test.ts` 8 条、`tests/client/settings-section.test.tsx` 1 条）。
 - `npm run test:gateway`：726 条 719 过，7 条同一批上游环境性失败。
 - `npm run build`：通过（host 570.18 kB ESM + client 682.72 kB CJS）。
+
+### 词典统一（2026-12-19）
+
+- **一份词典**：`composer.dictionary`（`[{ value, category, note }]`，默认 `[]`，volatile），发送前扫描与网关自动层共用；网关 host 的 `resolveConfig` 把词典条目并入 `words`（去重）→ TERM 规则。旧 `words` 字段保留兼容、配置页隐藏。
+- **迁移**：旧 `dshgb.dictionary.v1` 首次绑定表单时迁进 `composer.dictionary` 并删键；config 已有词典不覆盖；旧 settings 快照与旧词典同时存在时一起迁移。
+- **命名**：网关配置页 `lists` 组 →「放行名单」（en `Allowlist`）；`allow` 只作用于网关模型请求脱敏（出口与发送前不读）。
+- **验证**：vitest 221 条全过（settings-config +4、glassbox-interop +2）；网关 726 条 719 过 + 新增跨层 2 条（共 728）；typecheck 通过；build 通过。

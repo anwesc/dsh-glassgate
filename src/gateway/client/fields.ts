@@ -38,7 +38,7 @@ interface Base<K extends string> {
 export type FieldSpec =
   | (Base<'enabled' | 'secrets' | 'personal' | 'shape' | 'restoreLog' | 'maskKeys' | 'egressPersonal' | 'record' | 'recordContext' | 'vendorView' | 'showPanel'> & { kind: 'switch'; default: boolean })
   | (Base<'toolGuard' | 'intercept' | 'egressNonJson'> & { kind: 'choice'; choices: readonly string[]; default: string; risky?: string })
-  | (Base<'words' | 'allow' | 'egressHosts'> & { kind: 'list'; default: readonly string[]; anyCase: boolean; risky: 'add' | 'remove' })
+  | (Base<'allow' | 'egressHosts'> & { kind: 'list'; default: readonly string[]; anyCase: boolean; risky: 'add' | 'remove' })
   | (Base<'keepDays'> & { kind: 'count'; min: number; default: number })
   | (Base<'excludeProviders'> & { kind: 'providers'; default: readonly string[] })
 
@@ -58,10 +58,11 @@ export const FIELDS: readonly FieldSpec[] = [
   { key: 'restoreLog', group: 'mask', kind: 'switch', default: false, risk: 'log', riskWhen: 'on' },
   // keys travel to the vendor too: off sends a secret used as a key as it is (docs/adr/0029)
   { key: 'maskKeys', group: 'mask', kind: 'switch', default: true, risk: 'send' },
-  // words are matched as written, allow in any case (README, config.ts)
-  // a word taken out of words, like a value put into allow, goes as it is from then on
-  { key: 'words', group: 'lists', kind: 'list', default: [], anyCase: false, half: true, risk: 'send', risky: 'remove' },
-  { key: 'allow', group: 'lists', kind: 'list', default: [], anyCase: true, half: true, risk: 'send', risky: 'add' },
+  // Your own dictionary (composer.dictionary) is the one list both layers
+  // read now; the old `words` stays in the config for a version. This group
+  // keeps only the values never masked, matched in any case: putting a value
+  // into allow is the risky direction, it goes as it is from then on.
+  { key: 'allow', group: 'lists', kind: 'list', default: [], anyCase: true, risk: 'send', risky: 'add' },
   // off drops the records still waiting to be written; fewer days deletes the older day files
   { key: 'record', group: 'record', kind: 'switch', default: true, half: true, risk: 'delete' },
   { key: 'keepDays', group: 'record', kind: 'count', min: 1, default: 30, half: true, risk: 'delete' },
@@ -174,7 +175,6 @@ export function groupSummary(g: GroupId, value: Record<string, unknown>): Summar
     }
     case 'lists':
       return [
-        { key: 'cfg.s.words', params: { n: listValue(value.words, spec('words', 'list').default).length } },
         { key: 'cfg.s.allow', params: { n: listValue(value.allow, spec('allow', 'list').default).length } },
       ]
     case 'record': {

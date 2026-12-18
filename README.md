@@ -57,7 +57,7 @@ dsh plugin --profile <profile> add ./dsh-glassgate-1.0.0.tgz
 | `intercept` | `dispatcher` | `dispatcher`（最终 JSON 请求体）或 `stream`（序列化前结构化文本） |
 | `secrets` | `true` | 密钥类（含 `CRYPTO` / `NETWORK`） |
 | `personal` | `false` | 个人信息类（含 `IDENTITY`） |
-| `words` / `allow` | `[]` | 用户自己的词（脱敏）/ 放行（原样发送） |
+| `words` / `allow` | `[]` | `words`：旧版自定义词（兼容保留，已并入词典）；`allow`：放行名单（整值匹配，网关模型请求脱敏不换这些值；出口脱敏与发送前扫描不读它） |
 | `actions` | `{}` | 按 kind 的 `mask` / `warn` / `block` |
 | `toolGuard` | `off` | 模型回复里的占位符还原进工具参数：`off` / `warn` / `block` |
 | `shape` | `false` | 用同形态的假 key 代替占位符 |
@@ -68,7 +68,9 @@ dsh plugin --profile <profile> add ./dsh-glassgate-1.0.0.tgz
 | `vendorView` / `recordContext` | `false` / `true` | 厂商视图 / 记录附带上下文 |
 | `showPanel` | `false` | 会话顶部显示隐私页签 |
 
-玻璃盒的客户端设置（总开关、13 个类别、替换样式、同类编号、高熵级别、记录模式、Host 观测）在 **DSHG → 设置** 里编辑；它们已并入 Cordis config 的 `composer` 段（`dsh-glassgate` 行，volatile，热改、跨浏览器同步）。首次绑定表单时会把旧的 `localStorage` 快照（`dshgb.settings.v1`）迁移一次并删掉旧键；已有 `composer` 时不覆盖。表单不可用时回退到 `localStorage`。自定义词典在 **DSHG → 词典**（客户端存储）。
+玻璃盒的客户端设置（总开关、13 个类别、替换样式、同类编号、高熵级别、记录模式、Host 观测）在 **DSHG → 设置** 里编辑；它们已并入 Cordis config 的 `composer` 段（`dsh-glassgate` 行，volatile，热改、跨浏览器同步）。首次绑定表单时会把旧的 `localStorage` 快照（`dshgb.settings.v1`）迁移一次并删掉旧键；已有 `composer` 时不覆盖。表单不可用时回退到 `localStorage`。
+
+**一份词典（2026-12-19）**：发送前与网关共用同一份词典，存在 Cordis config 的 `composer.dictionary`（`[{ value, category, note }]`，volatile，热改，跨浏览器同步）。**DSHG → 词典** 的增删改直接写回 `composer.dictionary`；网关 host 的 `resolveConfig` 把这些词并入 `words`（去重）走 TERM 规则。旧 `localStorage` 词典（`dshgb.dictionary.v1`）在首次绑定表单时迁移并删键（config 已有词典时不覆盖）；旧 `words` 仍可从 Cordis config 手写（兼容保留），但已从配置页隐藏。配置页的 `lists` 组更名「放行名单」。`allow` 只作用于网关模型请求脱敏：出口脱敏与发送前草稿扫描不读它。
 
 ## 记录
 
@@ -93,7 +95,7 @@ dsh plugin --profile <profile> add ./dsh-glassgate-1.0.0.tgz
 - Node `>=24.22.3`（网关要求，取严）。
 - DSH 引擎 `>=0.2.2-rc.1`。
 - 运行时依赖：`undici@8.12.4`（网关拦截层）。客户端 bundle 由宿主提供 React / Cordis。
-- 测试：vitest（盒侧 217）+ `node --test`（网关侧 721 + 新增跨层 5）。
+- 测试：vitest（盒侧 221）+ `node --test`（网关侧 721 + 跨层 7）。
 
 ## 已知边界
 
@@ -108,8 +110,8 @@ dsh plugin --profile <profile> add ./dsh-glassgate-1.0.0.tgz
 
 ```bash
 npm ci
-npm run test:box       # vitest：检测、替换、组件、隐私哨兵、页面、性能（217）
-npm run test:gateway   # node --test：网关 + 跨层（721 + 5）
+npm run test:box       # vitest：检测、替换、组件、隐私哨兵、页面、性能（221）
+npm run test:gateway   # node --test：网关 + 跨层（721 + 7）
 npm test
 npm run typecheck      # 三份 tsconfig
 npm run build          # lib/index.js（host） + lib/client.js（client）
@@ -122,6 +124,7 @@ npm run build          # lib/index.js（host） + lib/client.js（client）
 - `src/gateway/redact/glassbox.ts`：玻璃盒检测器接入网关的互补 finder。
 - `src/gateway/client/GatewayPanel.ts`：网关统计卡，嵌进玻璃盒的会话隐私视图，替代原先重复的第二个会话页签。
 - `src/shared/privacyRecord.ts`：两层记录共用的读模型与保留策略（`PrivacyRecord`、`retentionOf`、`retainRecords`、`mergePrivacyRecords`）。
+- `src/shared/dictionary.ts`：两层共用的词典类型与净化（`DictionaryEntry`、`sanitizeDictionary`、`dictionaryWords`），存在 `composer.dictionary`。
 - `src/gateway/redact/kinds.ts` / `ids.ts`：新增 `IDENTITY` / `CRYPTO` / `NETWORK` / `DSN` / `SUSPICIOUS` kind，`IDENTITY` 属于 `personal`。
 - `docs/gateway/adr/`：网关的架构决策记录；`docs/merge-plan.md`：整合方案与实施状态。
 - `test/glassbox-interop.test.ts`：跨层占位符/值表/幂等测试。

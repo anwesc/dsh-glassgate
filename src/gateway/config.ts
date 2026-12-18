@@ -6,6 +6,7 @@ import type Schema from '@deepseek-ai/schemastery'
 
 import { bestEffort } from './besteffort.ts'
 import { normalizeEgressHost, splitEgressHosts } from './egress/host.ts'
+import { sanitizeDictionary, type DictionaryEntry } from '../shared/dictionary.ts'
 
 export { normalizeEgressHost } from './egress/host.ts'
 
@@ -53,6 +54,8 @@ export interface ComposerConfig {
   highEntropy: 'off' | 'hint' | 'check'
   records: 'persist' | 'session' | 'off'
   hostObserve: boolean
+  /** One custom dictionary, shared with the gateway's pre-egress masker (as TERM words). */
+  dictionary: DictionaryEntry[]
 }
 
 /** A volatile config field as cordis hands it over (cosmokit `Volatile`): its current value on each get(). */
@@ -289,6 +292,14 @@ function settingsSchema(Schema: SchemaFactory): ConfigSchema {
       highEntropy: Schema.union(['off', 'hint', 'check'] as const).default('hint'),
       records: Schema.union(['persist', 'session', 'off'] as const).default('persist'),
       hostObserve: Schema.boolean().default(true),
+      dictionary: Schema.array(Schema.object({
+        value: Schema.string().required(),
+        category: Schema.union([
+          'phone', 'idcard', 'bankcard', 'crypto', 'dictionary', 'email', 'network', 'identity',
+          'apikey', 'secret', 'pem', 'dsn', 'suspicious',
+        ] as const).default('dictionary'),
+        note: Schema.string(),
+      })).default([]),
     }).volatile().description(COMPOSER_DESCRIPTION),
   }) as unknown as ConfigSchema
 }
@@ -374,12 +385,19 @@ export function resolveConfig(config: PrivacyGatewayConfig = {}): ResolvedConfig
   // a volatile field comes as a live reference: read each one as it is now
   const c: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(config as Record<string, unknown>)) c[k] = live(v)
+  // The composer section's dictionary is one list for both layers: the gateway
+  // masks its values like its own `words` (the composer's scan reads the same
+  // entries from the config form). `words` stays as the old list for a version.
+  const composer = c.composer !== null && typeof c.composer === 'object' && !Array.isArray(c.composer)
+    ? c.composer as Record<string, unknown>
+    : {}
+  const dictionaryWords = sanitizeDictionary(composer.dictionary).map((entry) => entry.value)
   return {
     enabled: bool(c.enabled, defaults.enabled),
     intercept: c.intercept === 'stream' ? 'stream' : c.intercept === 'dispatcher' ? 'dispatcher' : defaults.intercept,
     secrets: bool(c.secrets, defaults.secrets),
     personal: bool(c.personal, defaults.personal),
-    words: strings(c.words),
+    words: [...new Set([...strings(c.words), ...dictionaryWords])],
     allow: strings(c.allow),
     actions: actions(c.actions),
     toolGuard: c.toolGuard === 'warn' || c.toolGuard === 'block' ? c.toolGuard : 'off',

@@ -1,5 +1,13 @@
 # Changelog
 
+## 未发布
+
+### 词典统一（2026-12-19）
+
+- 发送前与网关共用一份词典：Cordis config 的 `composer` 新增长久字段 `dictionary`（`[{ value, category, note }]`，默认 `[]`，volatile）。**DSHG → 词典** 的增删改直接写回 `composer.dictionary`；网关 host 的 `resolveConfig` 把这些词并入 `words`（去重）走 TERM 规则与值表。
+- 旧 `dshgb.dictionary.v1` localStorage 词典在首次绑定表单时迁进 `composer.dictionary` 并删键；config 已有词典时不覆盖、只删旧键；旧 settings 快照与旧词典同时存在时一起迁移。旧 `words` 字段保留在 Cordis config 里兼容，配置页不再显示。
+- 网关配置页的 `lists` 组更名「放行名单」（en `Allowlist`）；`allow` 只作用于网关模型请求脱敏，出口脱敏与发送前草稿扫描不读它。
+
 ## 1.0.0 — 2026-12-18
 
 ### 合并

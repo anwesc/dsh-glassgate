@@ -172,7 +172,7 @@ export function apply(ctx: ContextLike): void {
     })
     bindComposerConfig()
     const records = createRecordsFacade(store, storage)
-    const dictionary = createDictionaryStore(storage)
+    const dictionary = createDictionaryStore(storage, store)
     const receipts = createReceiptStore()
     const seams = createSeamClient()
     const clipboard = safeClipboard()

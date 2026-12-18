@@ -61,6 +61,7 @@ Rules fixed with the user on 2026-12-18:
 
 - One Cordis config: the glassbox composer settings (enabled, 13 categories, style, numberPlaceholders, highEntropy, records, hostObserve) live in the `composer` section of the `dsh-glassgate` row (volatile, hot-editable, shared across browsers). DSHG → Settings renders the gateway's `ConfigSection`, so all controls are on one page.
 - The old localStorage snapshot (`dshgb.settings.v1`) is migrated into the config on first bind and removed; an existing `composer` section is never overwritten. Without a settings form the store falls back to localStorage.
+- One dictionary for both layers: `composer.dictionary` (`[{ value, category, note }]`, volatile, hot-editable, shared across browsers). **DSHG → Dictionary** edits write it directly, and the gateway host merges those words into its `words` list (deduplicated, TERM rule). The old localStorage dictionary (`dshgb.dictionary.v1`) is migrated on first bind and removed (an existing config dictionary is never overwritten); the legacy `words` field is still read from Cordis config but hidden from the config page. The `lists` group is now called **Allowlist**; `allow` only affects gateway model-request masking (egress redaction and the pre-send scan do not read it).
 - Records: `src/shared/privacyRecord.ts` defines the one read model (`PrivacyRecord`) for both layers. DSHG → Records defaults to "All": composer and gateway records merged by time, newest first. "Composer" / "Gateway" show one layer alone (the gateway pane still carries the outbound inventory).
 - Retention is one policy from Cordis config: `keepDays` (default 30) and `keepRecords` (default 500). Composer records in localStorage are pruned with the same values on every read/write (replacing the old 200 per-session / 30 sessions caps); the gateway deletes day files by `keepDays` and keeps `keepRecords` in memory.
 - "Clear records" in Settings asks for a second click, then clears glassbox records and calls the gateway `reset` RPC; a failure is shown.
@@ -69,8 +70,8 @@ Rules fixed with the user on 2026-12-18:
 
 ```bash
 npm ci
-npm run test:box       # vitest, 217
-npm run test:gateway   # node --test, 721 + 5 interop
+npm run test:box       # vitest, 221
+npm run test:gateway   # node --test, 721 + 7 interop
 npm run typecheck
 npm run build          # lib/index.js (host) + lib/client.js (client)
 ```
