@@ -1,8 +1,11 @@
-# dsh-glassgate 整合方案（提案 v0.1）
+# dsh-glassgate 整合方案（v0.2，已实施 M1 + M3，M2 部分）
 
 - 日期：2026-12-18
 - 依据：dsh-glassbox 0.3.13（main，2026-12-17）、dsh-privacy-gateway 0.8.4（main，2026-12-12）
-- 状态：**待拍板，未动代码**。工作区目前为空；两份源码是经 GitHub API 下载到临时目录做对照的（直连 github.com 443 超时，api.github.com 可达）。
+- 状态：**已拍板**（名字 dsh-glassgate；composer 占位符不可还原；网关自动层可还原；一次做到 M3）。
+- 实施：M0/M1 基线合包完成 → M3 规则内核统一完成 → M2 只做了界面收口，设置与记录仍是两套数据源（未完成）。
+
+> 实施记录见文末「实施状态（2026-12-18）」。
 
 ## 1. 名字
 
@@ -80,3 +83,29 @@ M1/M2 是大头但可控；M3 的规则合一单独拿出来评估，不绑死�
 1. **包名**：`dsh-glassgate` 新开，还是沿用 `dsh-glassbox` 原地升级？
 2. **composer 替换的值要不要可还原？** 我建议不要（保持"所见即所发"与只存掩码）；只让 gateway 自动层可还原。
 3. **先做到 M1/M2 上线，还是一次性做到 M3？** 我建议先 M1→M2，M3 单独排期。
+
+## 7. 实施状态（2026-12-18）
+
+**拍板结果**：名字 `dsh-glassgate`；composer 占位符不可还原；网关自动层可还原；一次做到 M3。
+
+| 阶段 | 状态 | 说明 |
+| --- | --- | --- |
+| M0 基线 | 完成 | 以 glassbox 0.3.13 铺仓；gateway 0.8.4 的 host / client / 测试并入；`git` 提交 `7609f06`。 |
+| M1 合包共存 | 完成 | 单包 `dsh-glassgate@1.0.0`、单 Cordis 条目；host 一份入口同时挂网关引擎与玻璃盒观测；client 一份 `lib/client.js`；`conversation.view` 去重为一个「隐私」页签（网关统计卡嵌进玻璃盒隐私视图，`vendorView` 不再注册第二个页签）；配置页 / 统计卡 / `/privacy` 保留；包名相关行（`PACKAGE` / `ROW_ID` / 更新通道）已改。 |
+| M2 界面与配置统一 | **部分** | 只完成界面收口（一个 DSHG 侧栏页、一个会话隐私页签）。**未完成**：一份 Cordis config、localStorage → config 迁移、一份记录模型。 |
+| M3 内核统一 | 完成 | `src/gateway/redact/glassbox.ts` 互补 finder；kinds `IDENTITY` / `CRYPTO` / `NETWORK` / `DSN` / `SUSPICIOUS`；跨层测试 5 条。提交 `cd78b70`。 |
+| M4 发布 | 未开始 | 版本号已到 1.0.0；旧包 deprecate、迁移文档、npm 发布留给后续。 |
+
+### M3 的取舍
+
+- 全 13 类接入网关会打坏 37 个网关测试（公钥、订单号形似手机号、哈希、文件名、短口令、算法名等排除约定被玻璃盒规则绕过）。因此**互补制**：只启用网关没有自有规则的类别。
+- 启用 `dsn` / `suspicious` 仍有 4 个网关测试失败（玻璃盒把带口令的 `postgres://…` 整段当连接串吞掉，且命中 `xoxb-` 样式 token）。最终 `GLASSBOX_ONLY = ['crypto', 'network', 'identity']`。
+- 这 3 类的**全部规则级命中**参与网关自动脱敏（不过滤 `defaultChecked`，包括私网 IP、MAC、ETH 地址等玻璃盒界面默认不勾的），`highEntropy` 关闭，高熵扫描只留在发送前层。
+- 开关：`identity` 跟 `personal`，`crypto` / `network` 跟 `secrets`。
+- 结果：网关 721 测试 714 过、7 个上游环境性失败（POSIX chmod / git 换行）；新增跨层 5 条全过；vitest 197 全过；`tsc` 三份 tsconfig 通过；`npm run build` 成功（host 568.89kB ESM + client 661.74kB CJS）。
+
+### 仍未完成（M2）
+
+1. **设置两处**：玻璃盒设置仍存 `localStorage`（`dshgb.settings.v1`），网关配置是 Cordis config（`dsh-glassgate` 行）。没有合成单一数据源，没有迁移。
+2. **记录两套**：玻璃盒 localStorage 掩码记录与网关按天 JSONL 记录各管各的；未合并成一份记录模型与保留策略，只在界面上并排。
+3. 因此原定验收「一个设置页、一份记录」未达成；README「已知边界」已如实写出。

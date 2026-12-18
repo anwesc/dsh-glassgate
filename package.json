@@ -1,7 +1,7 @@
 {
   "name": "dsh-glassgate",
   "version": "1.0.0",
-  "description": "DSH 的玻璃网关：发送前在输入框逐项看得见地脱敏（玻璃盒），出网时自动兜底脱敏、对网关自己打上的占位符还原真值、对已脱敏的占位符不重复也不还原；一份配置、一份记录。Glassgate for DeepSeek Harness: visible item-by-item redaction at the composer, plus automatic redaction and value restore at the gateway egress.",
+  "description": "DSH 的玻璃网关：发送前在输入框逐项看得见地脱敏（玻璃盒），出网时自动兜底脱敏、对网关自己打上的占位符还原真值、对已脱敏的占位符不重复也不还原；共用一套规则内核。Glassgate for DeepSeek Harness: visible item-by-item redaction at the composer, plus automatic redaction and value restore at the gateway egress.",
   "license": "MIT",
   "author": "Seramys, xbzbing",
   "type": "module",

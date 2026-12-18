@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.0 — 2026-12-18
+
+### 合并
+
+- 把 dsh-privacy-gateway 0.8.4 的出网网关并进 dsh-glassbox 0.3.13，包名改为 `dsh-glassgate`：一个包、一个 Cordis 条目、一份安装。
+- 界面收口：侧栏 DSHG 页保留；会话页签只留一个「隐私」（玻璃盒会话隐私视图 + 网关统计卡，替代原先重复的第二个 `conversation.view`）；网关配置页、`/privacy` 命令保留。
+- 规则内核（M3）：玻璃盒检测器作为网关 `Masker` 的互补 finder 接入，只补网关没有自有规则的类别 crypto / network / identity，映射成网关 kind 走同一值表与还原。
+- 占位符语义（跨层测试 5 条）：玻璃盒占位符不再脱敏也不还原；网关占位符可还原且二次脱敏幂等；同段文字里玻璃盒占位符保留、网关补打并还原自己的部分。
+- `cordis.patch.yml` 预设 `restoreLog: true`（按老大拍板：网关自己打的码在回复里还原）。
+
+### 已知未完成
+
+- M2 只做了界面合页：玻璃盒设置（localStorage）与网关配置（Cordis config）未合成单一数据源、未做迁移；两套记录（localStorage 掩码记录 / 网关 JSONL）未合并成一份模型。
+
 ## 0.3.13 — 2026-12-17
 
 ### 修复
