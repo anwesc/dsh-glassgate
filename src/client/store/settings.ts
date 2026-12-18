@@ -1,5 +1,6 @@
 import type { ReplaceStyle } from '../detector/replace.ts'
 import type { Category } from '../detector/types.ts'
+import { DEFAULT_RETENTION, retentionOf, type RetentionPolicy } from '../../shared/privacyRecord.ts'
 
 /** Persisted, user-editable settings for the redaction client. */
 export interface Settings {
@@ -196,6 +197,11 @@ function clearStoredSettings(storage: SettingsStorage | null): void {
 export function createSettingsStore(storage: SettingsStorage | null) {
   let settings = loadSettings(storage)
   const subscribers = new Set<(s: Settings) => void>()
+  /**
+   * The shared record retention, read from the same config section value as
+   * the gateway host: one `keepDays` / `keepRecords` for both stores.
+   */
+  let retention: RetentionPolicy = { ...DEFAULT_RETENTION }
 
   let form: ComposerConfigForm | undefined
   let offForm: (() => void) | undefined
@@ -242,6 +248,11 @@ export function createSettingsStore(storage: SettingsStorage | null) {
       formReady = false
       return
     }
+    const nextRetention = retentionOf(snap.value)
+    if (nextRetention.keepDays !== retention.keepDays || nextRetention.keepRecords !== retention.keepRecords) {
+      retention = nextRetention
+      notify()
+    }
     const decoded = decodeComposer(composerSection(snap.value))
     if (decoded === undefined) {
       formReady = false
@@ -285,6 +296,10 @@ export function createSettingsStore(storage: SettingsStorage | null) {
     get(): Settings {
       return settings
     },
+    /** The shared record retention (config `keepDays` / `keepRecords`, else the defaults). */
+    retention(): RetentionPolicy {
+      return retention
+    },
     set(patch: Partial<Settings>): void {
       settings = mergeSettings(settings, patch)
       if (form === undefined) {
@@ -316,7 +331,10 @@ export function createSettingsStore(storage: SettingsStorage | null) {
       formReady = false
       migrationTried = false
       pendingWrite = undefined
-      if (next === undefined) return () => {}
+      if (next === undefined) {
+        retention = { ...DEFAULT_RETENTION }
+        return () => {}
+      }
       const onChange = (): void => { adopt() }
       offForm = next.subscribe(onChange)
       adopt()

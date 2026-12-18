@@ -19,6 +19,13 @@ import type { DictionaryStore } from '../store/dictionary.ts'
 import { hashSessionId, type RecordStore, type RedactionRecord } from '../store/records.ts'
 import type { SeamClient, SeamObservation, SeamSession } from '../store/seams.ts'
 import type { Settings, SettingsStore } from '../store/settings.ts'
+import {
+  fromComposerRecord,
+  fromGatewayRecord,
+  mergePrivacyRecords,
+  type GatewayRecordLike,
+  type PrivacyRecord,
+} from '../../shared/privacyRecord.ts'
 import { DictionarySection } from './DictionarySection.tsx'
 import { FeedbackTab } from './FeedbackTab.tsx'
 import { GlassboxLogo } from './GlassboxLogo.tsx'
@@ -59,6 +66,8 @@ export interface GlassboxPageProps {
   readonly gatewaySettings?: ReactNode
   /** The gateway's own records/outbound card, rendered inside the Records tab. */
   readonly gatewayRecords?: ReactNode
+  /** The gateway's persisted request log, read for the merged record view. */
+  readonly gatewayFeed?: () => Promise<readonly GatewayRecordLike[] | undefined>
   /** Clears the gateway's masking records alongside the composer-side ones. */
   readonly clearGatewayRecords?: () => Promise<boolean>
 }
@@ -330,15 +339,33 @@ function RecordList({ t, records }: { t: Translator; records: readonly Redaction
 interface RecordsProps {
   readonly t: Translator
   readonly records: RecordStore
+  readonly store: SettingsStore
   readonly sessionId: string | undefined
   readonly gateway?: ReactNode
+  readonly gatewayFeed?: () => Promise<readonly GatewayRecordLike[] | undefined>
 }
 
-function RecordsTab({ t, records, sessionId, gateway }: RecordsProps): JSX.Element {
+/** Gateway value kinds that have a glassbox category label; the rest keep their kind name. */
+const GATEWAY_KIND_CATEGORY: Readonly<Record<string, Category>> = {
+  PHONE: 'phone',
+  EMAIL: 'email',
+  ID_CARD: 'idcard',
+  BANK_CARD: 'bankcard',
+  API_KEY: 'apikey',
+  SECRET: 'secret',
+  PRIVATE_KEY: 'pem',
+}
+
+function gatewayKindLabel(t: Translator, kind: string): string {
+  const category = GATEWAY_KIND_CATEGORY[kind]
+  return category === undefined ? kind : t(`category.${category}`)
+}
+
+function RecordsTab({ t, records, store, sessionId, gateway, gatewayFeed }: RecordsProps): JSX.Element {
   // Two record sources, one tab: the composer-side redaction log (this plugin's
   // own store) and the gateway's request log. Both are shown under Records so
   // a session has a single place to look.
-  const [source, setSource] = useState<'composer' | 'gateway'>('composer')
+  const [source, setSource] = useState<'all' | 'composer' | 'gateway'>('all')
   const [filter, setFilter] = useState<Category | 'all'>('all')
   // `all` is the default: records persist in localStorage, and scoping to the
   // retained session (which is empty right after a restart) hid every record
@@ -354,12 +381,55 @@ function RecordsTab({ t, records, sessionId, gateway }: RecordsProps): JSX.Eleme
     ? all
     : all.filter((record) => record.items.some((item) => item.category === filter))
   const items = itemCount(all)
+  const [gatewayRecent, setGatewayRecent] = useState<readonly GatewayRecordLike[] | undefined>(undefined)
+  const [gatewayFailed, setGatewayFailed] = useState(false)
+  // The merged view reads the gateway log on demand: only while the "all"
+  // source is showing, so composer-only use never calls the host.
+  useEffect(() => {
+    if (gatewayFeed === undefined || source !== 'all') return
+    let alive = true
+    setGatewayFailed(false)
+    void gatewayFeed().then(
+      (rows) => {
+        if (!alive) return
+        if (rows === undefined) setGatewayFailed(true)
+        else setGatewayRecent(rows)
+      },
+      () => { if (alive) setGatewayFailed(true) },
+    )
+    return () => { alive = false }
+  }, [gatewayFeed, source])
+  const policy = store.retention()
+  const merged = useMemo<PrivacyRecord[]>(() => {
+    if (gateway === undefined || source !== 'all' || gatewayRecent === undefined) return []
+    const gatewayRecords: PrivacyRecord[] = []
+    for (const row of gatewayRecent) {
+      if (sessionScoped && row.session !== sessionId) continue
+      const record = fromGatewayRecord(row)
+      if (record !== undefined) gatewayRecords.push(record)
+    }
+    return mergePrivacyRecords(
+      all.map((record) => fromComposerRecord(record)),
+      gatewayRecords,
+      Date.now(),
+      { keepDays: policy.keepDays, keepRecords: policy.keepRecords },
+    )
+  }, [gateway, gatewayRecent, source, all, sessionScoped, sessionId, policy.keepDays, policy.keepRecords])
 
   const sourceSwitch = gateway === undefined
     ? null
     : (
         <div className="dshgb-page-source">
           <div className="dshgb-seg" role="group" aria-label={t('page.records.source.aria')}>
+            <button
+              type="button"
+              className="dshgb-seg-btn"
+              aria-pressed={source === 'all'}
+              data-active={source === 'all' ? 'true' : undefined}
+              onClick={() => { setSource('all') }}
+            >
+              {t('page.records.source.all')}
+            </button>
             <button
               type="button"
               className="dshgb-seg-btn"
@@ -387,6 +457,47 @@ function RecordsTab({ t, records, sessionId, gateway }: RecordsProps): JSX.Eleme
       <>
         {sourceSwitch}
         <div className="dshgb-page-card dshgb-page-card-gateway">{gateway}</div>
+      </>
+    )
+  }
+
+  if (gateway !== undefined && source === 'all') {
+    return (
+      <>
+        {sourceSwitch}
+        <div className="dshgb-page-card">
+          <div className="dshgb-page-section-head">
+            <div>
+              <h3>{t('page.tab.records')}</h3>
+              <p className="dshgb-page-section-sub">{t('page.records.mergedNote')}</p>
+            </div>
+          </div>
+          {gatewayFailed && <p className="dshgb-page-empty-hint">{t('page.records.gatewayFeedFailed')}</p>}
+          {merged.length === 0
+            ? <EmptyState title={t('page.records.empty')} hint={t('page.records.emptyHint')} />
+            : (
+              <ol className="dshgb-page-records">
+                {merged.map((record, index) => (
+                  <li key={record.id} className="dshgb-page-record" data-layer={record.layer} style={{ ['--i' as string]: index }}>
+                    <div className="dshgb-page-record-meta">
+                      <time className="dshgb-page-record-time">{new Date(record.at).toLocaleString()}</time>
+                      <span className="dshgb-page-record-via">{t(`page.records.layer.${record.layer}`)}</span>
+                    </div>
+                    <div className="dshgb-page-record-items">
+                      {record.items.map((item, idx) => (
+                        <span key={`${record.id}-${idx}`} className="dshgb-page-record-item">
+                          <span className="dshgb-page-record-cat">
+                            {record.layer === 'composer' ? t(`category.${item.kind}`) : gatewayKindLabel(t, item.kind)}
+                          </span>
+                          <span className="dshgb-page-preview">×{item.count}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+        </div>
       </>
     )
   }
@@ -643,6 +754,7 @@ export function GlassboxPage({
   sessionSource,
   gatewaySettings,
   gatewayRecords,
+  gatewayFeed,
   clearGatewayRecords,
 }: GlassboxPageProps): JSX.Element {
   const [page, setPage] = useState<PageId>('overview')
@@ -660,7 +772,12 @@ export function GlassboxPage({
       case 'overview':
         return <OverviewTab t={t} store={store} records={records} seams={seams} sessionId={sessionId} onNavigate={navigate} />
       case 'records':
-        return <RecordsTab t={t} records={records} sessionId={sessionId} gateway={gatewayRecords} />
+        return (
+          <RecordsTab
+            t={t} records={records} store={store} sessionId={sessionId}
+            gateway={gatewayRecords} gatewayFeed={gatewayFeed}
+          />
+        )
       case 'flow':
         return <FlowTab t={t} store={store} seams={seams} sessionId={sessionId} />
       case 'dictionary':

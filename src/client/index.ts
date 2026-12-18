@@ -16,7 +16,8 @@ import { applyGatewayClient } from '../gateway/client/index.ts'
 import { GatewayPanel } from '../gateway/client/GatewayPanel.ts'
 import { ConfigSection } from '../gateway/client/ConfigSection.ts'
 import { configForms, findNamespace } from '../gateway/client/panelConfig.ts'
-import { resetData } from '../gateway/client/rpc.ts'
+import { fetchOverview, resetData } from '../gateway/client/rpc.ts'
+import type { GatewayRecordLike } from '../shared/privacyRecord.ts'
 
 /** Slot services this client plugin cannot work without. */
 export const inject = ['slots', 'locale', 'connection']
@@ -68,9 +69,10 @@ function createRecordsFacade(
   store: ReturnType<typeof createSettingsStore>,
   storage: Storage | null,
 ): RecordStore {
-  const persistent = createRecordStore(storage)
-  const session = createRecordStore(null)
-  const ephemeral = createRecordStore(null)
+  const retention = (): { keepDays: number; keepRecords: number } => store.retention()
+  const persistent = createRecordStore(storage, { retention })
+  const session = createRecordStore(null, { retention })
+  const ephemeral = createRecordStore(null, { retention })
   return {
     append(record) {
       const mode = store.get().records
@@ -226,6 +228,16 @@ export function apply(ctx: ContextLike): void {
     // page now carries: its configuration form and its records/outbound card.
     const gatewayT = (ctx.locale !== undefined ? ctx.locale.bind('privacyGateway') : (key: string) => key) as Parameters<typeof ConfigSection>[0]['t']
     const gatewayCtx = ctx as unknown as Parameters<typeof ConfigSection>[0]['ctx']
+    // The gateway's persisted request log, for the merged (both layers) record
+    // view. Built once so the page's effect does not restart every render.
+    const gatewayFeed = async (): Promise<readonly GatewayRecordLike[] | undefined> => {
+      try {
+        const result = await fetchOverview(gatewayCtx, 200)
+        return result.ok ? result.value.recent : undefined
+      } catch {
+        return undefined
+      }
+    }
     disposers.push(ctx.slots.inject('main', () => ctx.slots.register(
       { name: 'main', key: PANEL_ID, label: () => t('nav') },
       () => createElement(GlassboxPage, {
@@ -233,6 +245,7 @@ export function apply(ctx: ContextLike): void {
         gatewaySettings: createElement(ConfigSection, { ctx: gatewayCtx, t: gatewayT }),
         gatewayRecords: createElement(GatewayPanel, { ctx: gatewayCtx }),
         clearGatewayRecords: async (): Promise<boolean> => (await resetData(gatewayCtx)).ok,
+        gatewayFeed,
       }),
     )))
     return () => {

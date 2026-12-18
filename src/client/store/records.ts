@@ -1,4 +1,5 @@
 import type { Category } from '../detector/types.ts'
+import { DAY_MS, type RetentionPolicy } from '../../shared/privacyRecord.ts'
 
 /** One redacted value group as persisted in a record: masked preview only, never the raw value. */
 export interface RedactionItemRecord {
@@ -175,6 +176,23 @@ function pruneRecords(records: RedactionRecord[]): RedactionRecord[] {
 }
 
 /**
+ * The shared retention rule: drop records older than `keepDays` and keep the
+ * newest `keepRecords` in all (newest by `at`; append order breaks ties).
+ * Append order is preserved in the result, like the legacy per-session prune.
+ */
+function pruneByRetention(records: RedactionRecord[], now: number, policy: RetentionPolicy): RedactionRecord[] {
+  const oldest = now - policy.keepDays * DAY_MS
+  const fresh = records.filter((rec) => Number.isFinite(rec.at) && rec.at >= oldest)
+  if (fresh.length <= policy.keepRecords) return fresh.length === records.length ? records : fresh
+  return fresh
+    .map((rec, index) => ({ rec, index }))
+    .sort(compareSlotsNewestFirst)
+    .slice(0, Math.max(0, policy.keepRecords))
+    .sort((a, b) => a.index - b.index)
+    .map((slot) => slot.rec)
+}
+
+/**
  * localStorage-backed masked-redaction record store. Storage is optional and
  * every access is failure-tolerant: null storage or a throwing getItem/setItem
  * degrades to in-memory behavior without throwing. Items are normalized to
@@ -183,7 +201,16 @@ function pruneRecords(records: RedactionRecord[]): RedactionRecord[] {
  */
 export function createRecordStore(
   storage: Pick<Storage, 'getItem' | 'setItem'> | null,
-  options?: { now?: () => number; id?: () => string },
+  options?: {
+    now?: () => number
+    id?: () => string
+    /**
+     * The shared retention policy (the gateway config's `keepDays` /
+     * `keepRecords`). When absent — callers that predate the config, and the
+     * in-memory stores — the legacy per-session caps apply unchanged.
+     */
+    retention?: () => RetentionPolicy
+  },
 ): {
   append(record: Omit<RedactionRecord, 'id' | 'at'>): RedactionRecord
   list(session: string): RedactionRecord[]
@@ -196,7 +223,10 @@ export function createRecordStore(
 } {
   const now = options?.now ?? (() => Date.now())
   const newId = options?.id ?? defaultId
-  let records = loadRecords(storage)
+  const retention = options?.retention
+  const prune = (list: RedactionRecord[]): RedactionRecord[] =>
+    retention === undefined ? pruneRecords(list) : pruneByRetention(list, now(), retention())
+  let records = prune(loadRecords(storage))
 
   return {
     append(record): RedactionRecord {
@@ -208,11 +238,12 @@ export function createRecordStore(
         via: record.via,
         ...(record.fingerprint !== undefined ? { fingerprint: record.fingerprint } : {}),
       }
-      records = pruneRecords([...records, full])
+      records = prune([...records, full])
       persistRecords(storage, records)
       return cloneRecord(full)
     },
     list(session): RedactionRecord[] {
+      records = prune(records)
       return records
         .map((rec, index) => ({ rec, index }))
         .filter((slot) => slot.rec.session === session)
@@ -220,6 +251,7 @@ export function createRecordStore(
         .map((slot) => cloneRecord(slot.rec))
     },
     listAll(): RedactionRecord[] {
+      records = prune(records)
       return records
         .map((rec, index) => ({ rec, index }))
         .sort(compareSlotsNewestFirst)
@@ -248,6 +280,7 @@ export function createRecordStore(
       }
     },
     count(): number {
+      records = prune(records)
       return records.length
     },
   }

@@ -52,16 +52,24 @@ Rules fixed with the user on 2026-12-18:
 
 ## Known gaps
 
-- **M2 is not finished.** Glassbox settings (localStorage `dshgb.settings.v1`) and the gateway config (Cordis config) are still two stores; there is no migration between them. Records are still two models (glassbox localStorage masked records + gateway daily JSONL records) shown side by side. Only the UI entry points were unified (one sidebar page, one session tab).
+- Records are still written to two separate stores (composer: localStorage `dshgb.records.v1`; gateway: daily JSONL on the host). The one read model and timeline are the merged view; neither store rewrites the other. `keepDays` / `keepRecords` apply to both, and the gateway's on-disk total is also bounded by `keepMegabytes`.
 - The glassbox layer never replaces or blocks on its own; you press the button.
 - No semantic detection (names, addresses, company names).
 - Windows: 7 gateway tests fail for upstream environment reasons (POSIX `chmod` permission bits, git newline handling), not regressions.
+
+## Settings and records (M2)
+
+- One Cordis config: the glassbox composer settings (enabled, 13 categories, style, numberPlaceholders, highEntropy, records, hostObserve) live in the `composer` section of the `dsh-glassgate` row (volatile, hot-editable, shared across browsers). DSHG → Settings renders the gateway's `ConfigSection`, so all controls are on one page.
+- The old localStorage snapshot (`dshgb.settings.v1`) is migrated into the config on first bind and removed; an existing `composer` section is never overwritten. Without a settings form the store falls back to localStorage.
+- Records: `src/shared/privacyRecord.ts` defines the one read model (`PrivacyRecord`) for both layers. DSHG → Records defaults to "All": composer and gateway records merged by time, newest first. "Composer" / "Gateway" show one layer alone (the gateway pane still carries the outbound inventory).
+- Retention is one policy from Cordis config: `keepDays` (default 30) and `keepRecords` (default 500). Composer records in localStorage are pruned with the same values on every read/write (replacing the old 200 per-session / 30 sessions caps); the gateway deletes day files by `keepDays` and keeps `keepRecords` in memory.
+- "Clear records" in Settings asks for a second click, then clears glassbox records and calls the gateway `reset` RPC; a failure is shown.
 
 ## Development
 
 ```bash
 npm ci
-npm run test:box       # vitest, 197
+npm run test:box       # vitest, 217
 npm run test:gateway   # node --test, 721 + 5 interop
 npm run typecheck
 npm run build          # lib/index.js (host) + lib/client.js (client)
