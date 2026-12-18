@@ -1,0 +1,127 @@
+{
+  "name": "dsh-glassgate",
+  "version": "1.0.0",
+  "description": "DSH 的玻璃网关：发送前在输入框逐项看得见地脱敏（玻璃盒），出网时自动兜底脱敏、对网关自己打上的占位符还原真值、对已脱敏的占位符不重复也不还原；一份配置、一份记录。Glassgate for DeepSeek Harness: visible item-by-item redaction at the composer, plus automatic redaction and value restore at the gateway egress.",
+  "license": "MIT",
+  "author": "Seramys, xbzbing",
+  "type": "module",
+  "main": "lib/index.js",
+  "icon": "icon.png",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "privacy",
+    "redaction",
+    "pii",
+    "sensitive-data",
+    "api-key",
+    "composer",
+    "input-guard",
+    "undoable",
+    "local-first",
+    "chinese-pii",
+    "secret-scanning",
+    "data-loss-prevention",
+    "masked-audit",
+    "agent-safety",
+    "cordis-plugin",
+    "secrets",
+    "egress",
+    "outbound",
+    "openviking",
+    "undici"
+  ],
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*": "./locale/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "icon.png",
+    "LICENSE",
+    "LICENSE-privacy-gateway",
+    "README.md",
+    "README.en.md",
+    "CHANGELOG.md",
+    "THIRD-PARTY-NOTICES.md",
+    "assets",
+    "locale",
+    "docs/gateway/details"
+  ],
+  "engines": {
+    "dsh": ">=0.2.2-rc.1",
+    "node": ">=24.22.3"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ],
+      "external": []
+    },
+    "manifestVersion": 1
+  },
+  "dependencies": {
+    "undici": "8.12.4"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.1.0",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.2.2-rc.1",
+    "@deepseek-ai/schemastery": ">=3.18.4 <4",
+    "react": "^18.2.0 || ^19.0.0",
+    "react-dom": "^18.2.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-typert-protocol": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.0",
+    "@testing-library/react": "^16.3.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
+    "jsdom": "^31.0.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tsdown": "^0.22.2",
+    "typescript": "^5.9.0",
+    "vitest": "^4.1.8",
+    "@deepseek-ai/cordis": "4.2.0-alpha.4",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-alpha.1",
+    "@deepseek-ai/schemastery": "3.20.0-alpha.4",
+    "esbuild": "0.28.2"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "test": "npm run test:box && npm run test:gateway",
+    "test:box": "vitest run",
+    "test:gateway": "node --test --test-timeout=120000 \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.gateway.json && tsc --noEmit -p tsconfig.gateway-client.json",
+    "rules:stats": "node --experimental-strip-types scripts/rule-stats.mjs",
+    "rules:build": "node scripts/build-gitleaks-rules.mjs"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "隐私网关",
+    "description": "模型调用与出口 host 的请求按规则脱敏，命中值换成占位符或出口标记；统计卡可查脱敏记录与出站清单。",
+    "detail": "docs/details/DETAIL.md"
+  }
+}

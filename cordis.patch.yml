@@ -1,0 +1,14 @@
+# dsh-glassgate bundle patch: one insert for both halves.
+#
+# The loader imports the row's `name`, so it must equal this package's name.
+# `id` is the settings namespace and the keyed config slot.
+#
+# `config` takes the gateway settings (see README, "配置"): intercept chooses
+# `dispatcher` (default) or `stream`; restoreLog defaults to on here, so the
+# values the gateway itself masked come back in the reply while the
+# already-masked composer placeholders (【手机号】…) never do.
+- insert:
+    - id: dsh-glassgate
+      name: 'dsh-glassgate'
+      config:
+        restoreLog: true

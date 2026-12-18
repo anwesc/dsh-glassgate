@@ -1,0 +1,82 @@
+# dsh-glassgate 整合方案（提案 v0.1）
+
+- 日期：2026-12-18
+- 依据：dsh-glassbox 0.3.13（main，2026-12-17）、dsh-privacy-gateway 0.8.4（main，2026-12-12）
+- 状态：**待拍板，未动代码**。工作区目前为空；两份源码是经 GitHub API 下载到临时目录做对照的（直连 github.com 443 超时，api.github.com 可达）。
+
+## 1. 名字
+
+**首选：`dsh-glassgate` ｜ 中文「玻璃网关」**
+
+- glass = 玻璃盒「看得见」，gate = 网关「拦得住」。
+- 2026-12-18 查过：npm 上 404，GitHub 同名仓库 0。
+
+备选：
+
+| 包名 | 中文 | 说明 |
+| --- | --- | --- |
+| `dsh-cleargate` | 明闸 | 独立品牌，不沾旧名；丢了 glassbox 的延续性 |
+| `dsh-glassbox-gateway` | 玻璃盒网关 | 直白、老用户好找；长，且像"玻璃盒的外挂" |
+| 沿用 `dsh-glassbox` | 玻璃盒 | 老用户原地升级、免迁移；但名字不再体现网关层 |
+
+## 2. 两个插件各是什么
+
+| | dsh-glassbox 0.3.13 | dsh-privacy-gateway 0.8.4 |
+| --- | --- | --- |
+| 位置 | 输入框（发送前） | 请求层（出网时） |
+| 触发 | 用户勾选、点「一键脱敏」 | 自动拦截 |
+| 规则 | 282 条：61 手写 + 221 条 gitleaks 厂商签名；13 类；带置信度/高熵 | 确定性规则：secrets / personal / cookie / words；按 kind 选 mask/warn/block |
+| 占位符 | `【手机号】`、`【手机号1】`、`【自定义：备注】` | `⟦DSH_REDACTED:KIND_hash⟧`（出口用 `EGRESS_REDACTED`） |
+| 还原 | 不可还原（单向） | 内存值表；`restoreLog` 默认关 |
+| 覆盖 | 只有草稿 | 最终 JSON 请求体（dispatcher）/ 序列化前结构化文本（stream）、egressHosts 单向出口、toolGuard |
+| 记录 | 仅掩码，localStorage；host 只读观测（seams JSON） | 掩码记录按天 JSONL、HMAC、保留期/体积上限；出站清单 |
+| 设置 | 客户端 localStorage（`dshgb.settings.v1`） | Cordis config（可热改的 volatile 字段） |
+| 入口 | 侧栏 DSHG 页 5 个页签、输入框 dock、会话隐私视图 | 插件配置页、统计卡、会话「隐私保护」标签、`/privacy` 命令 |
+| 体量 | 源码约 12.7k 行 / 49 文件 | 源码约 17.5k 行 / 77 文件 + 约 50 个测试文件 |
+| 依赖 | 零运行时依赖；tsdown + vitest；Node ≥20 | `undici@8.12.4`；tsdown + esbuild + node --test；Node ≥24.22.3 |
+
+两者现在就能同装（glassbox README 也是这么写的）。整合的增量价值不在"能一起跑"，而在：**一个包、一套界面、一份配置、一份记录、一套规则**。
+
+## 3. 合并后的形态
+
+一句话：**输入框里看得见，出网前兜得住。**
+
+- 一个包 `dsh-glassgate`，一个 Cordis 条目，一份 `cordis.patch.yml` 只 insert 一行。
+- 两层都保留，各自语义不变：
+  - 发送前层（glassbox）：默认不自动改、逐项确认、可撤销、只存掩码。
+  - 出网层（gateway）：自动兜底；dispatcher 与 llm/stream 两种模式照旧；fail-closed 照旧；出口单向照旧。
+- 界面收口：侧栏一个「隐私中心」页；输入框 dock 保留；会话里只留一个「隐私」标签；插件详情页的配置与统计卡保留（key 换成新包名）。
+- 设置收口：Cordis config 为唯一数据源，glassbox 的客户端设置并入（带迁移）。
+- 记录收口：一份记录模型、一套保留/清空策略。
+- 更新收口：只留一条更新通道（glassbox 的自更新路由或插件页更新，二选一）。
+
+## 4. 必须处理的冲突（按风险排）
+
+1. **占位符协议不同。** glassbox 的 `【手机号】` 是给人看的、单向；gateway 的 `⟦DSH_REDACTED:KIND_hash⟧` 是可还原协议。建议：模型路径保留 gateway 协议；composer 层继续写 `【手机号】`（单向，不入值表），保持"所见即所发"。**要不要让 composer 替换也可还原，需拍板。**
+2. **重复脱敏 / 互相踩。** 两层都会扫同一段文本。必须保证：已替换的占位符不被另一层再次命中（幂等）。glassbox 的遮罩样式如 `138****8000` 也不能被 gateway 当手机号再打一遍。要有跨层测试。
+3. **规则库重叠。** 两套引擎、两套分类：glassbox 13 类 + 置信度；gateway 是 secrets/personal/words + shape/allow/受保护区域（`<env>`、工具定义）。先做映射与互斥，再谈合一。这是最大工程量。
+4. **默认行为冲突。** glassbox 默认不自动改；gateway 默认自动拦。合并后必须保持两个独立开关，不能因为装了合并版把 glassbox 变自动。`restoreLog` 默认仍为 false，否则破坏"记录只留掩码"。
+5. **记录两套。** localStorage 掩码记录、seams 观测文件、gateway 的 JSONL + HMAC 三处数据。要定一份主记录与保留策略，否则页面各说各话。
+6. **设置两处。** localStorage vs Cordis config。建议以 host config 为准，做成实时生效；老的 `dshgb.settings.v1` 与 `dsh-privacy-gateway` 命名空间值要迁移。
+7. **UI 槽位重叠。** 两边都注册 `conversation.view`；侧栏 DSHG 已有 5 个页签，gateway 还有配置页/统计卡。需要去重与重新编排。
+8. **构建与版本闸门不同。** vitest vs node --test；tsdown vs tsdown+esbuild；Node ≥20 vs ≥24.22.3 → 取严；DSH 引擎取严 `>=0.2.2-rc.1`。合并后要统一构建脚本，或至少保住两套测试都跑。
+9. **升级通道两条。** glassbox 自带 npm 自更新路由（按包名）→ 改名后要指向新包；否则自己更新自己会装错。旧的 `dsh-glassbox`、`dsh-privacy-gateway` 应 deprecate 并给迁移说明。
+10. **许可。** 都是 MIT。保留两份 LICENSE、两份版权声明与 THIRD-PARTY-NOTICES（含 gitleaks 规则来源声明）。
+
+## 5. 路线
+
+| 阶段 | 内容 | 验收 |
+| --- | --- | --- |
+| M0 基线 | 以 glassbox 0.3.13 开仓（tarball 铺进当前目录）；跑通两边现有测试；记录兼容矩阵 | 两套测试全绿 |
+| M1 合包共存（最小可用） | 新包名 + 单条目；host 同时挂 gateway 引擎与 glassbox 观测；客户端槽位去重（一个侧栏页、一个会话标签）；只留一条更新通道；`/privacy` 保留 | 装一次，两边功能都在；不重复脱敏；卸载干净 |
+| M2 界面与配置统一 | 一份 Cordis config（含热改），迁移 localStorage 设置；一份记录视图（发送前记录 + 脱敏记录 + 出站清单 + 数据流）；一个隐私中心页 | 一个设置页、一份记录、一个入口 |
+| M3 内核统一（风险最大） | 规则分类映射 → 共用占位符/值表语义 → 规则库合一；覆盖 dispatcher / stream / egress / composer 四条路径的测试矩阵 | 同一段文本四条路径结果一致：不重复、不漏、可解释 |
+| M4 发布 | 1.0.0 起步；旧包 deprecate；迁移文档 | 从两个旧包升上来不丢配置 |
+
+M1/M2 是大头但可控；M3 的规则合一单独拿出来评估，不绑死在前两步里。
+
+## 6. 待拍板
+
+1. **包名**：`dsh-glassgate` 新开，还是沿用 `dsh-glassbox` 原地升级？
+2. **composer 替换的值要不要可还原？** 我建议不要（保持"所见即所发"与只存掩码）；只让 gateway 自动层可还原。
+3. **先做到 M1/M2 上线，还是一次性做到 M3？** 我建议先 M1→M2，M3 单独排期。

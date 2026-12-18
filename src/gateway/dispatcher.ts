@@ -1,0 +1,762 @@
+import { types as utilTypes } from 'node:util'
+
+import { Agent, Dispatcher, Dispatcher1Wrapper, FormData as UndiciFormData } from 'undici'
+
+import { EgressInterceptor, type EgressOptions } from './egress/intercept.ts'
+import { RequestBlocked, type Exchange, type RedactionEngine } from './engine.ts'
+import { EGRESS_CODE, PrivacyGatewayError } from './errors.ts'
+import { errorName, type GatewayLogger } from './logger.ts'
+import type { OutboundEntry, OutboundTracker } from './outbound.ts'
+import { bypassedProvider, inModelCall } from './providers.ts'
+import { codingsOf, decodeBody, UnknownCoding } from './transport/coding.ts'
+import { MAX_MODEL_BODY_BYTES, MAX_REPLY_BYTES } from './transport/limits.ts'
+import { RestoringHandler } from './transport/reply.ts'
+import { BodyTooLarge, BufferedRequest } from './transport/request.ts'
+import { connectTarget, isTunnel, requestInfo, targetHost } from './transport/target.ts'
+import { editHeaders, failRequest, headerValue } from './transport/wire.ts'
+
+// what the tests mount and read from here; the helpers themselves live where both
+// halves can reach them, and the rest of the old pass-through is gone (nothing
+// imported it, and `package.json` exports only `.` and `./client`)
+export { decodeBody } from './transport/coding.ts'
+export type { EgressOptions, EgressSnapshot } from './egress/intercept.ts'
+
+type Options = Dispatcher.DispatchOptions
+type Handler = Dispatcher.DispatchHandler
+
+/** `logger` with whatever its `warn` throws dropped. */
+export function quiet(logger: GatewayLogger): GatewayLogger {
+  return {
+    warn: (...args: unknown[]) => {
+      try {
+        logger.warn(...args)
+      } catch {
+        // a log line is never worth a request
+      }
+    },
+  }
+}
+
+export interface MaskingDispatcherOptions {
+  /** Canonical `host` or `host:port` entries never rewritten (see `normalizeEgressHost`). */
+  excludeHosts?: readonly string[]
+  /** True for a request that goes on as it is, whatever it holds: one a provider in excludeProviders sends (docs/adr/0018). */
+  skip?: () => boolean
+  /** The one-way egress path, when configured (docs/adr/0042). */
+  egress?: EgressOptions
+  /**
+   * Where every request this process dispatches is counted (docs/adr/0043).
+   * Observation only: a request's handling never depends on it.
+   */
+  outbound?: OutboundTracker
+  /**
+   * Whether this is the request that should say `provider` goes out unmasked:
+   * the gateway is given the one both halves share, so a provider is named once
+   * even when it passed the other half's listener too (docs/adr/0018).
+   */
+  announceExcluded?: (provider: string) => boolean
+  /**
+   * Whether the model path's masking is done by the other half right now
+   * (docs/adr/0040): a request this layer lets by then left masked, just not
+   * here, and the outbound list must not call it "sent as it came".
+   */
+  delegated?: () => boolean
+  /** The most bytes one model request body may hold (docs/adr/0044); the tests need it small. */
+  maxBodyBytes?: number
+  /** The most bytes one reply may hold while it is restored (docs/adr/0044). */
+  maxReplyBytes?: number
+  logger?: GatewayLogger
+}
+
+/** The options installing the gateway takes on top of its own, in `./install.ts`. */
+export interface GatewayInstallOptions extends MaskingDispatcherOptions {
+  /** How often to check the gateway is still the global dispatcher; 0 turns the timer off. Default 1 s. */
+  checkIntervalMs?: number
+}
+
+const wrapHandler = (Dispatcher1Wrapper as unknown as { wrapHandler(h: unknown): Handler }).wrapHandler
+
+const utf8 = new TextDecoder('utf-8', { fatal: true })
+
+/**
+ * Marks a request the gateway passed on, with the layer it went to. Object
+ * spread copies it, so a layer on top of the gateway that sends the request
+ * back through it is recognised.
+ */
+const kHop = Symbol('dsh-glassgate.hop')
+
+/** Marks a gateway, from this copy of the plugin or another (a reload, a second install). */
+const kGateway = Symbol.for('dsh-glassgate.gateway')
+
+interface GatewayLike extends Dispatcher {
+  readonly [kGateway]: true
+  bypass: boolean
+  handback(): Dispatcher
+}
+
+function isGateway(d: unknown): d is GatewayLike {
+  return typeof d === 'object' && d !== null && (d as Partial<GatewayLike>)[kGateway] === true && typeof (d as Partial<GatewayLike>).handback === 'function'
+}
+
+/**
+ * `d`, or, where it is a disposed gateway, what that one handed back: a new
+ * gateway goes on top of the dispatcher an old one was on, never on the old
+ * one, so reloads do not stack gateways.
+ */
+export function unwrapDisposed(d: Dispatcher): Dispatcher {
+  const seen = new Set<Dispatcher>()
+  while (isGateway(d) && d.bypass && !seen.has(d)) {
+    seen.add(d)
+    d = d.handback()
+  }
+  return d
+}
+
+// ---- request body --------------------------------------------------------------
+
+type Body = Options['body']
+
+const FORM_METHODS = ['append', 'delete', 'get', 'getAll', 'has', 'set'] as const
+const formHas = [UndiciFormData.prototype.has, globalThis.FormData.prototype.has]
+
+const UNSAFE_BODY_PROPERTY = Symbol('unsafe body property')
+
+/** Accessors and proxies cannot provide a stable classification across the gateway and undici. */
+function bodyDataProperty(body: object, key: PropertyKey): unknown {
+  const seen = new Set<object>()
+  let current: object | null = body
+  while (current !== null) {
+    if (utilTypes.isProxy(current) || seen.has(current)) return UNSAFE_BODY_PROPERTY
+    seen.add(current)
+    const descriptor = Object.getOwnPropertyDescriptor(current, key)
+    if (descriptor) return Object.hasOwn(descriptor, 'value') ? descriptor.value : UNSAFE_BODY_PROPERTY
+    current = Object.getPrototypeOf(current) as object | null
+  }
+  return undefined
+}
+
+/** Match stable undici multipart data properties, then validate the native internal brand. */
+function isMultipartBody(body: Body): boolean {
+  if (typeof body !== 'object' || body === null || utilTypes.isProxy(body)) return false
+  // Undici treats stream-shaped bodies before considering FormData.
+  const pipe = bodyDataProperty(body, 'pipe')
+  const on = bodyDataProperty(body, 'on')
+  if (pipe === UNSAFE_BODY_PROPERTY || on === UNSAFE_BODY_PROPERTY || (typeof pipe === 'function' && typeof on === 'function')) return false
+  if (bodyDataProperty(body, Symbol.toStringTag) !== 'FormData' || !FORM_METHODS.every((name) => typeof bodyDataProperty(body, name) === 'function')) return false
+  for (const has of formHas) {
+    try {
+      has.call(body as UndiciFormData, '')
+      return true
+    } catch {
+      // A prototype, tag or shadowed method cannot supply the native internal brand.
+    }
+  }
+  return false
+}
+
+function isReadableBody(body: Body): boolean {
+  return body != null && !isMultipartBody(body)
+}
+
+// ---- dispatcher ----------------------------------------------------------------
+
+function tunnelName(opts: Options): string {
+  const u = typeof opts.upgrade === 'string' ? opts.upgrade : ''
+  return /^[\w.+-]{1,32}$/.test(u) ? u : String(opts.method).toUpperCase() === 'CONNECT' ? 'CONNECT' : 'upgraded'
+}
+
+export function isClosed(d: Dispatcher): boolean {
+  const s = d as unknown as { closed?: boolean; destroyed?: boolean }
+  return s.closed === true || s.destroyed === true
+}
+
+/**
+ * A connection layer that carries requests right now, for the global slot when
+ * every dispatcher it could inherit is closed (docs/adr/0012).
+ */
+export function freshDispatcher(): Dispatcher {
+  return new Agent()
+}
+
+/**
+ * Where a layer under the gateway goes (docs/adr/0012). `route` layers choose
+ * where a request goes (oc2dsh's egress pool) and come first; `proxy` layers
+ * make the connection (dsh-http-proxy's agent, the dispatcher the gateway was
+ * installed on) and come last. Within a role the layer chained last comes
+ * first.
+ */
+export type LayerRole = 'route' | 'proxy'
+
+export interface ChainOptions {
+  /** Default `route` for a layer new to the chain; a layer already in it keeps its role unless one is given. */
+  role?: LayerRole
+}
+
+/** One layer under the gateway, as `downstreams()` lists it. */
+export interface LayerInfo {
+  readonly dispatcher: Dispatcher
+  readonly role: LayerRole
+  readonly closed: boolean
+}
+
+interface Layer {
+  d: Dispatcher
+  role: LayerRole
+  seq: number
+}
+
+const RANK: Record<LayerRole, number> = { route: 0, proxy: 1 }
+
+/**
+ * The gateway: an undici dispatcher chained in front of whatever dispatcher
+ * was global before it (docs/adr/0001). A POST whose body is a JSON model
+ * request goes on masked, its reply restored while the exchange is restoring
+ * (the log restore switch, docs/adr/0003); everything else goes on
+ * untouched. An upgrade a model call opens (the Codex WebSocket) is refused
+ * (docs/adr/0025); one a plugin opens outside a call — dsh-im-infoflow's
+ * inbound, say — is let through unmasked, with one warn per host
+ * (docs/adr/0032). A request an excluded provider sends is let through
+ * unmasked, with one warn per provider (docs/adr/0034). Masking that throws
+ * fails the request instead of sending it (docs/adr/0005). The layers under it
+ * are ordered by role (docs/adr/0012).
+ */
+export class MaskingDispatcher extends Dispatcher {
+  readonly #engine: RedactionEngine
+  readonly #excludeHosts: readonly string[]
+  readonly #skip: (() => boolean) | undefined
+  readonly #egress: EgressInterceptor | undefined
+  readonly #outbound: OutboundTracker | undefined
+  readonly #delegated: (() => boolean) | undefined
+  readonly #maxBodyBytes: number
+  readonly #maxReplyBytes: number
+  readonly #logger: GatewayLogger | undefined
+  /** Whether the outbound list has already said it failed: one line, not one per request (docs/adr/0043). */
+  #outboundWarned = false
+  /** Whether the layer question has already been reported broken: a different failure, said once on its own. */
+  #delegatedWarned = false
+  #layers: Layer[]
+  readonly #fallback: Dispatcher
+  /** The fresh layer `handback()` made because the fallback was closed, so repeated handbacks share one. */
+  #replacement: Dispatcher | undefined
+  #seq = 0
+  #order: Layer[] | undefined
+  /** Hosts a tunnel was let through to: each warned about once, however often it reconnects. */
+  readonly #warnedTunnels = new Set<string>()
+  /** Providers whose unmasked requests were reported: once each, however many requests (docs/adr/0034). */
+  readonly #warnedProviders = new Set<string>()
+  readonly #announceExcluded: ((provider: string) => boolean) | undefined
+  /** Set once the gateway is disposed: every request that still reaches it (through a layer that holds it) passes through. */
+  bypass = false
+  readonly [kGateway] = true
+  /** Run before each request: installGateway puts the gateway back on top if it was replaced. */
+  heal: (() => void) | undefined
+
+  constructor(downstream: Dispatcher, engine: RedactionEngine, options: MaskingDispatcherOptions = {}) {
+    super()
+    this.#layers = [{ d: downstream, role: 'proxy', seq: 0 }]
+    this.#fallback = downstream
+    this.#engine = engine
+    this.#excludeHosts = options.excludeHosts ?? []
+    this.#skip = options.skip
+    this.#outbound = options.outbound
+    this.#delegated = options.delegated
+    this.#maxBodyBytes = options.maxBodyBytes ?? MAX_MODEL_BODY_BYTES
+    this.#maxReplyBytes = options.maxReplyBytes ?? MAX_REPLY_BYTES
+    this.#announceExcluded = options.announceExcluded
+    // a logger that throws must not keep a failed request from failing
+    this.#logger = options.logger && quiet(options.logger)
+    // built after the logger: the egress path reports what it lets through
+    this.#egress =
+      options.egress === undefined
+        ? undefined
+        : new EgressInterceptor({ engine, options: options.egress, downstream: () => this.downstream(), hop: kHop, ...(this.#logger === undefined ? {} : { logger: this.#logger }) })
+    // An engine that cannot mask egress refuses every body bound for a store
+    // rather than sending one: say so once, where it is installed, instead of
+    // leaving each request to fail on its own (docs/adr/0042).
+    if (this.#egress !== undefined && typeof engine.maskEgress !== 'function') {
+      this.#logger?.warn('dsh-glassgate: this engine cannot mask egress, so every body bound for an egress host will be refused')
+    }
+  }
+
+  /**
+   * Puts `d` under the gateway, by its role. Chaining a layer already there
+   * again makes it the first of its role, with the role given if one is.
+   */
+  chainTo(d: Dispatcher, options: ChainOptions = {}): void {
+    if (d === (this as Dispatcher)) return
+    const had = this.#layers.find((l) => l.d === d)
+    if (had) {
+      had.seq = ++this.#seq
+      // The last usable connection layer cannot become a route-only layer.
+      if (options.role && !(had.role === 'proxy' && options.role === 'route' && !this.#hasOtherProxy(d))) had.role = options.role
+    } else {
+      this.#layers.push({ d, role: options.role ?? 'route', seq: ++this.#seq })
+    }
+    this.#order = undefined
+  }
+
+  /** Puts a dispatcher found on top of the gateway under it, as a `proxy` layer; one already there stays where it is. */
+  adopt(d: Dispatcher): void {
+    if (d === (this as Dispatcher) || this.#layers.some((l) => l.d === d)) return
+    // A closed layer serves nothing, and the last layer is where requests fall
+    // back when every hop is closed: adopting one would keep the outage.
+    if (isClosed(d)) return
+    this.chainTo(d, { role: 'proxy' })
+  }
+
+  #hasOtherProxy(d: Dispatcher): boolean {
+    return this.#layers.some((l) => l.d !== d && l.role === 'proxy' && !isClosed(l.d))
+  }
+
+  /** Takes `d` out from under the gateway; the last layer and last usable proxy stay. */
+  release(d: Dispatcher): boolean {
+    const i = this.#layers.findIndex((l) => l.d === d)
+    if (i < 0 || this.#layers.length === 1) return false
+    if (this.#layers[i]?.role === 'proxy' && !this.#hasOtherProxy(d)) return false
+    this.#layers.splice(i, 1)
+    this.#order = undefined
+    return true
+  }
+
+  #ordered(): Layer[] {
+    return (this.#order ??= [...this.#layers].sort((a, b) => RANK[a.role] - RANK[b.role] || b.seq - a.seq))
+  }
+
+  /** The first open layer after `after` in the order (from the top when absent), or undefined. */
+  #next(after?: Dispatcher): Dispatcher | undefined {
+    const order = this.#ordered()
+    let i = after === undefined ? 0 : order.findIndex((l) => l.d === after) + 1
+    // `after` not there (released while a request was on its way through it): from the top
+    for (; i < order.length; i++) {
+      const l = order[i] as Layer
+      if (l.d !== after && !isClosed(l.d)) return l.d
+    }
+    return undefined
+  }
+
+  /**
+   * What the global dispatcher goes back to when the gateway is taken out:
+   * the first open `proxy` layer, the one that would be global had the gateway
+   * never been installed (the last dispatcher found on top of it, else the one
+   * it was installed on). Never a `route` layer, which only works under the
+   * gateway.
+   */
+  handback(): Dispatcher {
+    const proxies = this.#ordered().filter((l) => l.role === 'proxy')
+    const open = proxies.find((l) => !isClosed(l.d))?.d
+    if (open !== undefined) return open
+    // The layer the gateway was installed on can be closed while the gateway is
+    // live: a plugin that owned the slot swaps its own generation and closes the
+    // old router. Handing that one back points the global slot at a corpse, so
+    // every fetch in the process fails with the dead layer's own error until the
+    // host restarts (docs/adr/0012).
+    if (!isClosed(this.#fallback)) return this.#fallback
+    if (this.#replacement === undefined || isClosed(this.#replacement)) {
+      this.#logger?.warn('dsh-glassgate: the dispatcher this gateway was installed on was closed under it; handing back a fresh dispatcher instead')
+      this.#replacement = freshDispatcher()
+    }
+    return this.#replacement
+  }
+
+  /** The dispatcher requests go on to: the first open layer, or the last one when all are closed. */
+  downstream(): Dispatcher {
+    return this.#next() ?? (this.#ordered().at(-1) as Layer).d
+  }
+
+  /** The layer a request goes on to after `d`, the next open one in the order; undefined after the last. */
+  below(d: Dispatcher): Dispatcher | undefined {
+    return this.#next(d)
+  }
+
+  /** The layers under the gateway, in the order requests try them. */
+  downstreams(): readonly LayerInfo[] {
+    return this.#ordered().map((l) => ({ dispatcher: l.d, role: l.role, closed: isClosed(l.d) }))
+  }
+
+  override dispatch(opts: Options, handler: Handler): boolean {
+    const hop = (opts as Options & { [kHop]?: Dispatcher })[kHop]
+    if (hop !== undefined) {
+      // back through a layer that sits on top of the gateway (one composed
+      // from it, or one that captured it as its own previous): the request
+      // was handled on its way in, so it goes on to the layer after that one,
+      // never round again
+      const next = this.#next(hop)
+      if (next === undefined) {
+        failRequest(wrapHandler(handler), new PrivacyGatewayError('dispatcher loop: the last layer under the gateway routes back to it'))
+        return true
+      }
+      return next.dispatch({ ...opts, [kHop]: next } as Options, handler)
+    }
+    if (!this.bypass) this.heal?.()
+    // Noted before any path decides what happens to it: the outbound list is
+    // there to show the requests masking never touched as well (docs/adr/0043).
+    const out = this.#noteOutbound(opts)
+    // A one-way request to a store is decided before any model bypass: a
+    // session or provider switch must never hand a memory service content the
+    // user asked this gateway to mask (docs/adr/0042).
+    const egress = this.bypass ? undefined : this.#egress?.target(opts)
+    if (egress !== undefined) {
+      if (isTunnel(opts)) {
+        // the bytes after an upgrade never reach the gateway, and a store is
+        // not a transport this gateway may leave a body to unmasked
+        this.#logger?.warn(`dsh-glassgate: a ${tunnelName(opts)} connection to egress host ${egress.host} was refused: its messages cannot be masked`)
+        failRequest(wrapHandler(handler), new PrivacyGatewayError('a WebSocket or other upgraded connection to an egress host cannot be masked, it was not opened', undefined, EGRESS_CODE))
+        out?.verdict('refused')
+        return true
+      }
+      if (this.#egress?.carries(opts) === true) {
+        // the interceptor fails its own request on every path it knows; this
+        // catches the one it does not, so a caller is never left waiting. The
+        // verdict comes back from the path that decided it: a body it refused
+        // never left, and the list must not say it did (docs/adr/0043).
+        void this.#egress.intercept(opts, wrapHandler(handler), egress).then(
+          (verdict) => out?.verdict(verdict),
+          (err: unknown) => {
+            out?.verdict('refused')
+            failRequest(wrapHandler(handler), err instanceof Error ? err : new Error(String(err)))
+          },
+        )
+        return true
+      }
+    }
+    // An explicit bypass comes first, then the call: a tunnel is refused only where masking would
+    // apply and a model call opened it. This order is the rule, not an optimisation — /privacy off
+    // or a session with masking off must let a model call's tunnel by too (docs/adr/0032).
+    if (!this.bypass && isTunnel(opts) && !this.#passes(opts)) {
+      const host = targetHost(opts)?.host ?? 'an unknown host'
+      if (inModelCall()) {
+        // a model call's WebSocket (or any upgraded or tunnelled connection) carries its messages past
+        // the dispatcher, where they cannot be masked: it is not opened (docs/adr/0025); Codex falls back to SSE
+        this.#logger?.warn(`dsh-glassgate: a ${tunnelName(opts)} connection to ${host} was refused: its messages cannot be masked`)
+        failRequest(wrapHandler(handler), new PrivacyGatewayError('a WebSocket or other upgraded connection cannot be masked, it was not opened', undefined, 'DSH_PRIVACY_GATEWAY_UPGRADE_REFUSED'))
+        out?.verdict('refused')
+        return true
+      }
+      // an upgrade outside any model call is some plugin's own connection (dsh-im-infoflow's
+      // inbound, for one): no model request is in it, so it was let through, unmasked (docs/adr/0032).
+      // An inbound that reconnects would say so every second; one warn per host is enough.
+      if (!this.#warnedTunnels.has(host)) {
+        if (this.#warnedTunnels.size >= 32) this.#warnedTunnels.clear()
+        this.#warnedTunnels.add(host)
+        this.#logger?.warn(`dsh-glassgate: a ${tunnelName(opts)} connection to ${host} was let through: its messages are not masked, and neither are those of further connections to it`)
+      }
+    }
+    const next = this.downstream()
+    if (this.bypass || !this.#maskable(opts)) return this.#handOn(next, opts, handler, out)
+    if (this.#passes(opts)) {
+      // A request an excluded provider sends goes out as it is (docs/adr/0018), and no record
+      // shows it: said once for that provider, so the user learns this one is not masked
+      // (docs/adr/0034). Masking off and a session's own switch are told where they are turned off.
+      this.#noteUnmasked()
+      // Not "sent as it came" when the other half is the one masking this
+      // process: the body left masked, at a layer this one cannot see
+      // (docs/adr/0040, 0043).
+      const handedElsewhere = this.#maskedElsewhere()
+      const sent = this.#handOn(next, opts, handler, out)
+      if (handedElsewhere) out?.verdict('stream')
+      return sent
+    }
+    void this.#intercept(opts, wrapHandler(handler), out)
+    return true
+  }
+
+  /**
+   * Hands one request to the layer under the gateway and says it did not go
+   * when that layer throws: a layer closed under the gateway is a real case
+   * (docs/adr/0012), and the outbound list must not report a request it never
+   * carried (docs/adr/0043).
+   */
+  #handOn(next: Dispatcher, opts: Options, handler: Handler, out: OutboundEntry | undefined): boolean {
+    try {
+      return next.dispatch({ ...opts, [kHop]: next } as Options, handler)
+    } catch (err) {
+      out?.verdict('refused')
+      throw err
+    }
+  }
+
+  /**
+   * Whether the model path's masking is the other half's job for this request.
+   * It has to be a model call: a plugin's own JSON POST goes by this layer
+   * without ever passing `llm/stream`, and calling that "handed to the stream
+   * layer" would be the same false answer in the other direction
+   * (docs/adr/0032, 0043). A callback that throws counts as "not this layer's
+   * job", because observation may not fail a request.
+   */
+  #maskedElsewhere(): boolean {
+    if (!inModelCall()) return false
+    try {
+      return this.#delegated?.() === true
+    } catch (err) {
+      // not this layer's job is the safe answer, but going quiet would turn
+      // "the card says everything was passed through" into an unexplained
+      // state (docs/adr/0043). Said as its own fault: the list is fine, the
+      // answer to who masks this process is not.
+      if (!this.#delegatedWarned) {
+        this.#delegatedWarned = true
+        try {
+          this.#logger?.warn(`dsh-glassgate: could not tell whether the other half masks this process (${errorName(err)}); requests are not affected`)
+        } catch {
+          // a logger that throws must not keep a request from going
+        }
+      }
+      return false
+    }
+  }
+
+  override close(): Promise<void>
+  override close(callback: () => void): void
+  override close(callback?: () => void): Promise<void> | void {
+    // the downstream dispatchers belong to whoever installed them
+    if (callback) {
+      queueMicrotask(callback)
+      return
+    }
+    return Promise.resolve()
+  }
+
+  override destroy(): Promise<void>
+  override destroy(err: Error | null): Promise<void>
+  override destroy(callback: () => void): void
+  override destroy(err: Error | null, callback: () => void): void
+  override destroy(a?: Error | null | (() => void), b?: () => void): Promise<void> | void {
+    const callback = typeof a === 'function' ? a : b
+    if (callback) {
+      queueMicrotask(callback)
+      return
+    }
+    return Promise.resolve()
+  }
+
+  /** Whether `opts` names a host `excludeHosts` lets by (docs/adr/0018). */
+  #excluded(opts: Options): boolean {
+    if (this.#excludeHosts.length === 0) return false
+    const t = targetHost(opts)
+    return t !== undefined && (this.#excludeHosts.includes(t.host) || this.#excludeHosts.includes(t.hostname))
+  }
+
+  /** Whether `opts` goes on as it is whatever it holds: skip says so (enabled off, an excluded provider, a session with masking off), or its host is in excludeHosts. */
+  #passes(opts: Options): boolean {
+    return this.#skip?.() === true || this.#excluded(opts)
+  }
+
+  /** Says once per provider that requests of it go out unmasked, for a provider excludeProviders lets by (docs/adr/0034). */
+  #noteUnmasked(): void {
+    const provider = bypassedProvider()
+    if (provider === undefined) return
+    // by id, in any case: the exclusion itself ignores case, so two spellings of one id are one provider
+    const id = provider.toLowerCase()
+    if (this.#announceExcluded !== undefined) {
+      if (!this.#announceExcluded(provider)) return
+    } else {
+      if (this.#warnedProviders.has(id)) return
+      if (this.#warnedProviders.size >= 32) this.#warnedProviders.clear()
+      this.#warnedProviders.add(id)
+    }
+    // quoted: the id comes from the configuration, and a line break in it would forge a log line
+    this.#logger?.warn(`dsh-glassgate: requests of provider ${JSON.stringify(provider)} go out unmasked (excludeProviders); this is said once for that provider`)
+  }
+
+  /** Whether `opts` would be read and masked but for a bypass: a POST of a JSON body, not a tunnel. */
+  #maskable(opts: Options): boolean {
+    if (String(opts.method).toUpperCase() !== 'POST' || isTunnel(opts) || !isReadableBody(opts.body)) return false
+    const type = headerValue(opts.headers, 'content-type')
+    if (type !== undefined && !type.toLowerCase().includes('json')) return false
+    return true
+  }
+
+  /**
+   * Counts one request on its way out for the card's outbound list
+   * (docs/adr/0043). Nothing here may change what the request does: one that
+   * cannot be noted still goes.
+   */
+  #noteOutbound(opts: Options): OutboundEntry | undefined {
+    const tracker = this.#outbound
+    if (tracker === undefined) return undefined
+    try {
+      const target = connectTarget(opts) ?? targetHost(opts)
+      if (target === undefined) return undefined
+      const declared = Number.parseInt(headerValue(opts.headers, 'content-length') ?? '', 10)
+      const entry = tracker.begin({
+        host: target.host,
+        method: String(opts.method ?? ''),
+        path: String(opts.path ?? ''),
+        bytes: Number.isSafeInteger(declared) && declared > 0 ? declared : 0,
+      })
+      // The list is an observer: a failure inside it may neither keep a request
+      // from going nor reach the caller as an error (docs/adr/0043).
+      return {
+        verdict: (value) => {
+          try {
+            entry.verdict(value)
+          } catch (err) {
+            this.#noteOutboundFailed(err)
+          }
+        },
+      }
+    } catch (err) {
+      this.#noteOutboundFailed(err)
+      return undefined
+    }
+  }
+
+  /** Says once that the outbound list is not working, so a broken observation is not a silent one. */
+  #noteOutboundFailed(err: unknown): void {
+    if (this.#outboundWarned) return
+    this.#outboundWarned = true
+    try {
+      this.#logger?.warn(`dsh-glassgate: the outbound list failed (${errorName(err)}); requests are not affected`)
+    } catch {
+      // a logger that throws must not keep a request from going either
+    }
+  }
+
+  /**
+   * Reads, masks and sends one candidate request. Whatever fails before the
+   * request is handed on fails it instead (docs/adr/0005): nothing here may
+   * reject, and nothing it reports quotes the body.
+   */
+  async #intercept(opts: Options, handler: Handler, out: OutboundEntry | undefined): Promise<void> {
+    // Nothing below may leave a request hanging: this is called with `void`, so a
+    // rejection here would be an unhandled one and the caller would wait for a
+    // reply that never comes (docs/adr/0005). A request already handed to the
+    // layer below is not failed a second time, though: a handler answered twice
+    // is worse than one left alone, and the dispatch itself is wrapped below.
+    const state = { handed: false }
+    try {
+      await this.#interceptOne(opts, handler, out, state)
+    } catch (err) {
+      out?.verdict('refused')
+      if (state.handed) {
+        try { this.#logger?.warn(`dsh-glassgate: the masking path failed after the request was handed on (${errorName(err)})`) } catch {}
+        return
+      }
+      failRequest(handler, err instanceof Error ? err : new Error(String(err)))
+    }
+  }
+
+  async #interceptOne(opts: Options, handler: Handler, out: OutboundEntry | undefined, state: { handed: boolean }): Promise<void> {
+    const buffered = new BufferedRequest(handler, opts.body)
+    handler = buffered.handler
+    let exchange: Exchange | null = null
+    let finished = false
+    const finish = (partial = false): void => {
+      if (finished) return
+      finished = true
+      try {
+        exchange?.finish(partial)
+      } catch (err) {
+        // Recording is best-effort; it cannot prevent a transport terminal callback.
+        try { this.#logger?.warn(`dsh-glassgate: exchange recording failed (${errorName(err)})`) } catch {}
+      }
+    }
+    let next: Options
+    let to: Dispatcher
+    try {
+      let raw: Buffer
+      try {
+        raw = await buffered.read(this.#maxBodyBytes)
+        if (buffered.controller.aborted) {
+          // the caller took the request back before it was read: nothing went out
+          out?.verdict('refused')
+          return
+        }
+      } catch (err) {
+        if (err instanceof BodyTooLarge) {
+          // A body past the size this process holds is not sent: the cap is part
+          // of the same rule as a body it cannot read (docs/adr/0005, 0044).
+          this.#logger?.warn(`dsh-glassgate: request body is past the ${err.limit}-byte limit, request not sent`)
+          out?.verdict('refused')
+          failRequest(handler, new PrivacyGatewayError('the request body is past the size this gateway holds, request not sent'))
+          return
+        }
+        // the caller's own body stream failed: its error goes back to it, and nothing is sent
+        out?.verdict('refused')
+        failRequest(handler, err instanceof Error ? err : new Error(String(err)))
+        return
+      }
+      // a compressed body (Codex sends zstd) is masked as the text it holds and goes on as that text (docs/adr/0025)
+      const codings = codingsOf(headerValue(opts.headers, 'content-encoding'))
+      let plain = raw
+      if (codings.length > 0) {
+        try {
+          plain = decodeBody(raw, codings, this.#maxBodyBytes)
+        } catch (err) {
+          if (err instanceof BodyTooLarge) {
+            this.#logger?.warn(`dsh-glassgate: request body decodes past the ${err.limit}-byte limit, request not sent`)
+            out?.verdict('refused')
+            failRequest(handler, new PrivacyGatewayError('the request body is past the size this gateway holds, request not sent'))
+            return
+          }
+          const what = err instanceof UnknownCoding ? err.message : `a body that is not ${codings.join(', ')}-encoded as it says`
+          this.#logger?.warn(`dsh-glassgate: ${what}, request not sent`)
+          out?.verdict('refused')
+          failRequest(handler, new PrivacyGatewayError(`${what}, request not sent`))
+          return
+        }
+      }
+      let text: string | undefined
+      try {
+        text = utf8.decode(plain)
+      } catch {
+        text = undefined
+      }
+      if (text === undefined && headerValue(opts.headers, 'content-type') !== undefined) {
+        // a candidate's content type is JSON, and JSON is UTF-8 (RFC 8259): one that is not cannot
+        // be read, so it is not sent unread; with no content type it is no model request
+        this.#logger?.warn('dsh-glassgate: a JSON request body is not UTF-8, request not sent')
+        out?.verdict('refused')
+        failRequest(handler, new PrivacyGatewayError('the JSON request body is not UTF-8, request not sent'))
+        return
+      }
+      if (text !== undefined) {
+        try {
+          exchange = this.#engine.maskRequest(text, { ...requestInfo(opts), layer: 'dispatcher' })
+        } catch (err) {
+          if (err instanceof RequestBlocked) {
+            // the message names each value by its kind, head and length only (docs/adr/0019)
+            this.#logger?.warn(`dsh-glassgate: ${err.message}`)
+            out?.verdict('refused')
+            failRequest(handler, new PrivacyGatewayError(err.message, undefined, 'DSH_PRIVACY_GATEWAY_BLOCKED'))
+            return
+          }
+          throw err
+        }
+      }
+      // nothing changed: the body goes as it came, coding and all
+      const changed = exchange !== null && exchange.text !== text
+      const body = changed ? Buffer.from((exchange as Exchange).text, 'utf8') : raw
+      const set: Record<string, string | null> = { 'content-length': String(body.length) }
+      if (changed && codings.length > 0) set['content-encoding'] = null
+      // a reply with placeholders in it is restored as it comes: it is asked for unencoded.
+      // Nothing is restored with the log restore switch off (docs/adr/0003), so then the reply
+      // may come compressed and goes on that way (docs/adr/0025). `restoring()` answers for this
+      // request as it went out, so the reply is handled as its own request header said
+      if (exchange !== null && exchange.restoring()) set['accept-encoding'] = 'identity'
+      const headers = editHeaders(opts.headers, set, ['accept-encoding'])
+      to = this.downstream()
+      next = { ...opts, body, headers, [kHop]: to } as Options
+    } catch (err) {
+      finish()
+      this.#logger?.warn(`dsh-glassgate: masking failed (${errorName(err)}), request not sent`)
+      out?.verdict('refused')
+      failRequest(handler, new PrivacyGatewayError('masking failed, request not sent'))
+      return
+    }
+    const h = exchange === null ? handler : new RestoringHandler(handler, exchange, this.#logger, buffered.controller, finish, this.#maxReplyBytes)
+    state.handed = true
+    if (exchange === null) buffered.controller.onAbort = (err) => h.onResponseError?.(buffered.controller, err)
+    try {
+      to.dispatch(next, buffered.bridge(h))
+      // An exchange means this body was read as one this gateway masks; none
+      // leaves it a body nothing here recognises. Said after the hand-off, so a
+      // dispatch that throws is never reported as having gone out masked
+      // (docs/adr/0043).
+      if (exchange !== null) out?.verdict('masked')
+    } catch (err) {
+      finish()
+      out?.verdict('refused')
+      failRequest(handler, err instanceof Error ? err : new Error(String(err)))
+    }
+  }
+}
