@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { Category } from '../detector/types.ts'
 import type { SessionSlotProps, Translator } from '../kit.ts'
 import type { RecordStore, RedactionRecord } from '../store/records.ts'
@@ -18,6 +19,8 @@ export interface PrivacyViewProps extends SessionSlotProps {
   /** Host seam counts; absent hides the outbound section. */
   readonly seams?: SeamClient
   readonly store?: SettingsStore
+  /** The gateway layer's per-session card, embedded under the redaction timeline. */
+  readonly gatewayPanel?: ReactNode
 }
 
 /** Category counts across the session's records, most frequent first. */
@@ -61,6 +64,7 @@ export function PrivacyView({
   seams,
   store,
   sessionId,
+  gatewayPanel,
 }: PrivacyViewProps): JSX.Element {
   const [records_, setRecords] = useState<readonly RedactionRecord[]>([])
   const [observations, setObservations] = useState<readonly SeamObservation[]>([])
@@ -221,6 +225,12 @@ export function PrivacyView({
             })}
           </ol>
         </>
+      )}
+      {gatewayPanel !== undefined && (
+        <section className="dshgb-gateway-section" aria-label={t('privacy.gatewaySection')}>
+          <h3 className="dshgb-privacy-section-title">{t('privacy.gatewaySection')}</h3>
+          {gatewayPanel}
+        </section>
       )}
       </div>
     </div>

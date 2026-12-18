@@ -228,6 +228,7 @@ export default {
   'privacy.seam.redacted': '已脱敏',
   'privacy.seam.unhandled': '未经过脱敏',
   'privacy.autoRefresh': '自动刷新',
+  'privacy.gatewaySection': '出网网关（自动脱敏）',
   'privacy.bound': '这条已脱敏',
   'privacy.boundHint': '宿主侧观察到的这段文本，正是这次脱敏产生的',
   'privacy.alert.title': '有内容绕过了输入框',

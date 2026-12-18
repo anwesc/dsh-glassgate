@@ -13,6 +13,7 @@ import { PrivacyView } from './ui/PrivacyView.tsx'
 import { ShieldBadge } from './ui/ShieldBadge.tsx'
 import { ensureStyles, removeStyles } from './ui/styles.ts'
 import { applyGatewayClient } from '../gateway/client/index.ts'
+import { GatewayPanel } from '../gateway/client/GatewayPanel.ts'
 
 /** Slot services this client plugin cannot work without. */
 export const inject = ['slots', 'locale', 'connection']
@@ -162,6 +163,10 @@ export function apply(ctx: ContextLike): void {
         records,
         seams,
         store,
+        gatewayPanel: createElement(GatewayPanel, {
+          ctx: ctx as unknown as Parameters<typeof applyGatewayClient>[0],
+          ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+        }),
       }),
     )))
     // DSHG is the plugin's own page, beside DSHQ and DSHC: the sidebar lists

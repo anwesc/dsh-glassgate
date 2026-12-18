@@ -16,6 +16,12 @@ export const KNOWN_KINDS = [
   'ID_CARD',
   'BANK_CARD',
   'TERM',
+  // The glassbox library's own kinds (src/gateway/redact/glassbox.ts).
+  'IDENTITY',
+  'CRYPTO',
+  'NETWORK',
+  'DSN',
+  'SUSPICIOUS',
 ] as const
 
 /** The kinds the gateway itself writes, as a set for a quick lookup. */

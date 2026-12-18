@@ -12,9 +12,8 @@ import { createElement as h } from 'react'
 import { ConfigSection, type RowForm } from './ConfigSection.ts'
 import { PACKAGE, ROW_ID } from './ids.ts'
 import { DICTIONARIES, NS, type T } from './locales.ts'
-import { followConfigForms, watchShowPanel } from './panelConfig.ts'
+import { followConfigForms } from './panelConfig.ts'
 import type { ClientCtx } from './rpc.ts'
-import { registerPanelView } from './sidebar.ts'
 import { StatsCard } from './StatsCard.ts'
 import { ensureStyles } from './styles.ts'
 
@@ -62,27 +61,8 @@ export function applyGatewayClient(ctx: ClientCtx): void {
     return typeof handle === 'function' ? (handle as () => void) : undefined
   }, 'dsh-glassgate: configuration (row page)')
 
-  // the view tab in the conversation's strip, registered while showPanel is on (docs/adr/0017)
-  let want = false
-  let release: (() => void) | undefined
-  const unmount = (): void => {
-    const r = release
-    release = undefined
-    r?.()
-  }
-  const reconcile = (): void => {
-    if (want && !release) release = registerPanelView(ctx, t)
-    else if (!want) unmount()
-  }
-  ctx.effect(() => {
-    const stop = watchShowPanel(ctx, (on) => {
-      want = on
-      reconcile()
-    })
-    return () => {
-      stop()
-      want = false
-      unmount()
-    }
-  }, 'dsh-glassgate: view tab')
+  // The session privacy tab is owned by the glassbox half (src/client/index.ts,
+  // conversation.view id `glassbox-privacy`). The gateway's StatsCard is
+  // embedded in that same tab (see GatewayPanel.ts), so no second
+  // conversation.view registration is made here: the strip shows one tab.
 }

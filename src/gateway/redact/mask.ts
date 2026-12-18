@@ -10,6 +10,7 @@ import { rules } from './rules.ts'
 import { CRYPTO_BUDGET, MAX_KEYPAIR_TEXT, cryptoSpans, publicWalletHex, type CryptoBudget } from './crypto.ts'
 import { mnemonicSpans } from './mnemonic.ts'
 import { phoneSpans } from './phones.ts'
+import { glassboxSpans } from './glassbox.ts'
 import { shapeOf, splitName } from './shape.ts'
 import { asJSON, KEPT, walkJSON, type ArrayInfo, type Edit } from './json.ts'
 import { envBlockRanges, TOOL_ROOTS, under, type Range } from '../protect.ts'
@@ -462,6 +463,12 @@ export class Masker {
         if (r.cat === 'secret' ? !o.secrets : !o.personal) continue
         found.push(...ruleSpans(r, forRules, lowerRules, view))
       }
+      // The glassbox detector's rules as one finder: same gates (`secrets`
+      // for credentials and addresses, `personal` for contact and identity
+      // data), same pipeline from here on (sorting, overlap, allow, noIDs,
+      // placeholder, record). Only what glassbox would tick by default is
+      // masked; an entropy hint stays the composer's prompt.
+      found.push(...glassboxSpans(s, o))
       // The grammar scanner needs actual quotes, not the rule view's escape stand-ins.
       if (o.secrets) found.push(...multilineSpans(s, escaped ? raw : undefined, view))
       if (o.personal) found.push(...phoneSpans(s))

@@ -228,6 +228,7 @@ export default {
   'privacy.seam.redacted': 'redacted',
   'privacy.seam.unhandled': 'not redacted',
   'privacy.autoRefresh': 'Auto-refresh',
+  'privacy.gatewaySection': 'Outbound gateway (automatic redaction)',
   'privacy.bound': 'this one was redacted',
   'privacy.boundHint': 'The text the host observed is exactly what this redaction produced',
   'privacy.alert.title': 'Something bypassed the composer',

@@ -858,6 +858,12 @@ body[data-ds-dark-theme] .dshgb-bar {
 .dshgb-privacy-inner {
   width: 100%;
 }
+.dshgb-gateway-section {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--dshgb-line);
+}
+.dshgb-privacy-section-title { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
 .dshgb-privacy-head {
   display: flex;
   align-items: center;

@@ -22,7 +22,7 @@ export interface Found {
 export type Finder = 'rule' | 'word' | 'known' | 'cookie'
 
 /** The kinds of personal data (Options.personal); any other is a secret's. */
-export const PERSONAL_KINDS = new Set(['EMAIL', 'PHONE', 'ID_CARD', 'BANK_CARD'])
+export const PERSONAL_KINDS = new Set(['EMAIL', 'PHONE', 'ID_CARD', 'BANK_CARD', 'IDENTITY'])
 
 const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
 
