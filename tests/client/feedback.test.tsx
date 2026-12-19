@@ -41,7 +41,7 @@ afterEach(() => {
 
 it('formats the diagnostics block with every fact', () => {
   const block = formatDiagnostics(DIAG)
-  expect(block).toContain('- dsh-glassbox：0.3.7')
+  expect(block).toContain('- dsh-glassgate：0.3.7')
   expect(block).toContain('- DSH：0.2.2-rc.5')
   expect(block).toContain('- Profile：desktop')
 })

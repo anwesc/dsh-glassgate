@@ -237,19 +237,18 @@ function SettingsView({ t, store, records, dictionary, update, gateway, clearGat
                   <h2>{t('settings.title')}</h2>
                   <p className="dshgb-set-masterhint">{t('settings.masterHint')}</p>
                 </div>
-                <label className="dshgb-set-masterswitch">
-                  <input
-                    type="checkbox"
-                    className="dshgb-set-input"
-                    aria-label={t('settings.enabled')}
-                    checked={settings.enabled}
-                    onChange={(event) => patch({ enabled: event.target.checked })}
-                  />
-                  <span className="dshgb-set-switch" aria-hidden="true"><span className="dshgb-set-switch-knob" /></span>
-                  <span className="dshgb-set-masterlabel">{t('settings.enabled')}</span>
-                </label>
               </div>
-              {gatewayOn && <div className="dshgb-set-gwrows dshgb-set-gwrows-first">{gatewayRow('enabled')}</div>}
+              {/* Both master switches sit under the same heading, drawn with
+                  the same SwitchRow so one is not a stranger to the other. */}
+              <div className="dshgb-set-masterswitches">
+                <SwitchRow
+                  label={t('settings.enabled')}
+                  hint={t('settings.enabledHint')}
+                  checked={settings.enabled}
+                  onChange={(next) => patch({ enabled: next })}
+                />
+                {gatewayOn && gatewayRow('enabled')}
+              </div>
             </SettingsCard>
 
             <SettingsCard
@@ -494,7 +493,7 @@ function AboutSection({ t, update }: { t: Translator; update: UpdateController }
         </div>
         <div>
           <dt>{t('about.package')}</dt>
-          <dd><code>dsh-glassbox</code></dd>
+          <dd><code>dsh-glassgate</code></dd>
         </div>
       </dl>
       {progress?.running === true && (

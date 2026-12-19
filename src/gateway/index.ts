@@ -105,7 +105,7 @@ function localeOf(ctx: PluginContext): unknown {
 }
 
 const COMMAND_TEXT = {
-  zh: { description: '隐私网关：状态、开关与脱敏预览', hint: 'status | on | off | test <文本>' },
+  zh: { description: '玻璃网关：状态、开关与脱敏预览', hint: 'status | on | off | test <文本>' },
   en: { description: 'Privacy gateway: status, on/off and a masking preview', hint: 'status | on | off | test <text>' },
 } as const
 

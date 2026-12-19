@@ -38,7 +38,7 @@ export const EXCLUDE_PROVIDERS_DESCRIPTION = '不脱敏的 provider / Providers 
 export const SHOW_PANEL_DESCRIPTION = '在会话顶部显示「隐私保护」标签页 / Show the Privacy tab at the top of the session'
 
 /** composer's description: the pre-send (glassbox) settings that share this one plugin row. */
-export const COMPOSER_DESCRIPTION = '发送前脱敏（玻璃盒）设置 / Composer-side (glassbox) settings'
+export const COMPOSER_DESCRIPTION = '发送前脱敏设置 / Composer-side (pre-send) settings'
 
 /**
  * The glassbox half's settings, carried in this plugin's own Cordis config as

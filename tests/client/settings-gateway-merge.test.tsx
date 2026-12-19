@@ -54,6 +54,12 @@ it('draws the gateway fields in the merged cards instead of a second embedded fo
   expect(screen.queryByText('cfg.title')).toBeNull()
   // the gateway's own master switch sits beside glassbox's and is not the same control
   expect(screen.getAllByText('cfg.f.enabled')).toHaveLength(1)
+  // both master switches live in one block under the 敏感信息防护 heading
+  const masters = document.querySelector('.dshgb-set-masterswitches')
+  expect(masters).not.toBeNull()
+  expect(masters!.querySelectorAll('input[type="checkbox"]')).toHaveLength(2)
+  expect(masters!.contains(screen.getByLabelText('settings.enabled'))).toBe(true)
+  expect(masters!.contains(screen.getByLabelText('cfg.f.enabled'))).toBe(true)
   cleanup()
 
   render(<SettingsSection part="records" t={t} store={store} gateway={gateway} />)

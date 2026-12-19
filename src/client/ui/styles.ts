@@ -306,7 +306,7 @@ body[data-ds-dark-theme] .dshgb-bar {
   text-align: center;
 }
 
-/* ---- Privacy flow (dependency-graph canvas) ------------------------------ */
+/* ---- Privacy flow (vertical timeline) ------------------------------------ */
 .dshgb-flow {
   margin-top: 18px;
   border: 1px solid var(--dshgb-line);
@@ -331,82 +331,40 @@ body[data-ds-dark-theme] .dshgb-bar {
 }
 .dshgb-flow-note { margin: 4px 0 0; color: var(--dshgb-muted); font-size: 11.5px; }
 
-/* The canvas: dot grid, drag-to-pan, wheel-zoom with Ctrl/Meta, clipped. */
-.dshgb-flow-canvas {
-  position: relative;
-  height: 420px;
-  overflow: hidden;
-  border-top: 1px solid var(--dshgb-line);
-  background-color: var(--dshgb-surface-subtle, #fbfcfe);
-  background-image: radial-gradient(circle, #d9ddea 1px, transparent 1px);
-  background-size: 18px 18px;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-.dshgb-flow-canvas:active { cursor: grabbing; }
-.dshgb-flow-stage {
-  position: absolute;
-  left: 0;
-  top: 0;
-  transform-origin: 0 0;
-  will-change: transform;
-}
-/* A short graph is centred by the component's own offset; a wide one starts
-   at the top-left so the first lane label is never clipped. */
-.dshgb-flow-edges { position: absolute; left: 0; top: 0; overflow: visible; }
-/* Lane labels live in a fixed overlay, not in the pannable SVG: an SVG label
-   moves with the graph and gets clipped at the stage edge. */
-.dshgb-flow-lanelabel {
-  position: absolute;
-  left: 0;
-  width: 66px;
+/* Timeline: turn lanes stacked top to bottom, one row per step. */
+.dshgb-flow-timeline { display: flex; flex-direction: column; border-top: 1px solid var(--dshgb-line); }
+.dshgb-flow-lane + .dshgb-flow-lane { border-top: 1px solid var(--dshgb-line); }
+.dshgb-flow-lanehead {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
-  padding-right: 6px;
-  pointer-events: none;
-  text-align: right;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px 0;
 }
-.dshgb-flow-lanename {
-  font-size: 9.5px;
-  font-weight: 600;
-  color: var(--dshgb-muted);
-  white-space: nowrap;
-}
+.dshgb-flow-lanename { font-size: 11px; font-weight: 600; color: var(--dshgb-ink); }
 .dshgb-flow-lanemeta {
-  font-size: 8.5px;
-  color: color-mix(in oklch, var(--dshgb-muted) 70%, transparent);
+  font-size: 10.5px;
+  color: var(--dshgb-muted);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
-.dshgb-flow-edgelabel {
-  font-size: 9px;
-  fill: #98a2b3;
-  font-family: inherit;
-  pointer-events: none;
-}
-
-/* Node card: white, soft border, tinted glyph square, kind over name — the
-   shape the dependency graph uses for a plugin or service. */
+.dshgb-flow-steps { list-style: none; margin: 0; padding: 4px 0 10px; }
+.dshgb-flow-step[data-open="true"] { background: var(--dshgb-surface-subtle, #fbfcfe); }
 .dshgb-flow-node {
-  position: absolute;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 10px 0 9px;
-  border: 1px solid var(--dshgb-line);
-  border-radius: 10px;
-  background: var(--dshgb-surface);
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+  width: 100%;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: box-shadow 0.16s ease, border-color 0.16s ease;
 }
-.dshgb-flow-node:hover { box-shadow: 0 2px 8px rgba(16, 24, 40, 0.1); }
-.dshgb-flow-node:focus-visible { outline: 2px solid var(--dshgb-accent); outline-offset: 2px; }
+.dshgb-flow-node:hover { background: var(--dshgb-hover); }
+.dshgb-flow-node:focus-visible { outline: 2px solid var(--dshgb-accent); outline-offset: -2px; }
 .dshgb-flow-glyph {
   display: grid;
   place-items: center;
@@ -416,9 +374,7 @@ body[data-ds-dark-theme] .dshgb-bar {
   border-radius: 8px;
 }
 .dshgb-flow-glyph svg { width: 14px; height: 14px; display: block; }
-.dshgb-flow-glyph-sm { width: 22px; height: 22px; border-radius: 6px; }
-.dshgb-flow-glyph-sm svg { width: 12px; height: 12px; }
-.dshgb-flow-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dshgb-flow-body { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .dshgb-flow-kind {
   display: flex;
   align-items: center;
@@ -443,130 +399,38 @@ body[data-ds-dark-theme] .dshgb-bar {
   font-size: 11px;
   color: var(--dshgb-ink);
 }
-.dshgb-flow-count {
-  flex: none;
+.dshgb-flow-counts {
+  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 6px;
+  min-width: 0;
+}
+.dshgb-flow-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--dshgb-muted);
-  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--dshgb-tint);
+  color: var(--dshgb-ink);
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .dshgb-flow-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; display: inline-block; }
+.dshgb-flow-toggle { flex: none; color: var(--dshgb-accent); font-size: 10.5px; white-space: nowrap; }
+.dshgb-flow-node:hover .dshgb-flow-toggle { text-decoration: underline; }
 
-/* Legend pills, top-left, exactly the dependency graph's shape. */
-.dshgb-flow-legend {
-  position: absolute;
-  left: 12px;
-  top: 12px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  pointer-events: none;
-  max-width: calc(100% - 24px);
-}
-.dshgb-flow-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  border: 1px solid var(--dshgb-line);
-  border-radius: 999px;
-  background: color-mix(in oklch, var(--dshgb-surface) 88%, transparent);
-  backdrop-filter: blur(6px);
-  font-size: 9.5px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-.dshgb-flow-pilldot { width: 5px; height: 5px; border-radius: 50%; flex: none; }
-
-/* Controls, bottom-left: a vertical stack of three square buttons. */
-.dshgb-flow-controls {
-  position: absolute;
-  left: 12px;
-  bottom: 12px;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--dshgb-line);
-  border-radius: 9px;
-  background: var(--dshgb-surface);
-  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.08);
-  overflow: hidden;
-}
-.dshgb-flow-controls button {
-  width: 26px;
-  height: 26px;
-  border: 0;
-  background: transparent;
-  color: var(--dshgb-muted);
-  font: inherit;
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-}
-.dshgb-flow-controls button + button { border-top: 1px solid var(--dshgb-line); }
-.dshgb-flow-controls button:hover { background: var(--dshgb-hover); color: var(--dshgb-ink); }
-.dshgb-flow-controls button:focus-visible { outline: 2px solid var(--dshgb-accent); outline-offset: -2px; }
-.dshgb-flow-fit svg { width: 13px; height: 13px; }
-
-/* Selected-node card, top-right under the legend: bottom-right is where the
-   newest steps are, and the card would cover them. */
-.dshgb-flow-detail {
-  position: absolute;
-  right: 12px;
-  top: 52px;
-  width: min(300px, calc(100% - 24px));
-  padding: 10px 12px 12px;
-  border: 1px solid var(--dshgb-line);
-  border-radius: 11px;
-  background: color-mix(in oklch, var(--dshgb-surface) 97%, transparent);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.14);
-}
-.dshgb-flow-detailhead {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-bottom: 7px;
-  border-bottom: 1px solid var(--dshgb-line);
-}
-.dshgb-flow-detailtitle {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11.5px;
-  font-weight: 600;
-}
-.dshgb-flow-close {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--dshgb-muted);
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-}
-.dshgb-flow-close:hover { background: var(--dshgb-hover); color: var(--dshgb-ink); }
-.dshgb-flow-props { margin: 9px 0 0; display: grid; gap: 4px; }
-.dshgb-flow-props > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 10.5px;
-}
+/* The detail unfolds under its own row instead of floating over the graph. */
+.dshgb-flow-detail { padding: 2px 16px 12px 52px; }
+.dshgb-flow-props { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 10.5px; }
+.dshgb-flow-props > div { display: flex; align-items: baseline; gap: 6px; }
 .dshgb-flow-props dt { color: var(--dshgb-muted); }
-.dshgb-flow-props dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+.dshgb-flow-props dd { margin: 0; font-variant-numeric: tabular-nums; }
 .dshgb-flow-props dd[data-error="true"] { color: #be123c; font-weight: 600; }
-.dshgb-flow-breakdown { margin-top: 10px; display: grid; gap: 5px; }
+.dshgb-flow-breakdown { margin-top: 8px; display: grid; gap: 5px; max-width: 420px; }
 .dshgb-flow-bar {
   display: grid;
   grid-template-columns: minmax(50px, auto) 1fr 28px;
@@ -583,8 +447,9 @@ body[data-ds-dark-theme] .dshgb-bar {
 }
 .dshgb-flow-barfill { display: block; height: 100%; border-radius: 999px; }
 .dshgb-flow-barvalue { text-align: right; color: var(--dshgb-muted); font-variant-numeric: tabular-nums; }
+.dshgb-flow-detailnote { margin: 8px 0 0; color: var(--dshgb-muted); font-size: 10.5px; line-height: 1.5; }
 
-/* Totals under the canvas: what crossed this session, by category. */
+/* Totals under the timeline: what crossed this session, by category. */
 .dshgb-flow-totals {
   display: flex;
   flex-wrap: wrap;
@@ -1651,6 +1516,21 @@ body[data-ds-dark-theme] .dshgb-page-card::after {
   transition: background 0.2s var(--dshgb-ease), border-color 0.2s var(--dshgb-ease);
 }
 .dshgb-page-record:hover { background: var(--dshgb-hover); border-color: var(--dshgb-line); }
+.dshgb-page-more { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 12px 2px 0; }
+.dshgb-page-more-count { color: var(--dshgb-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.dshgb-page-more-btn {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--dshgb-line);
+  border-radius: 8px;
+  background: var(--dshgb-surface);
+  color: var(--dshgb-ink);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.dshgb-page-more-btn:hover { background: var(--dshgb-hover); border-color: var(--dshgb-accent); }
+.dshgb-page-more-btn:focus-visible { outline: 2px solid var(--dshgb-accent); outline-offset: 2px; }
 .dshgb-page-record-meta { display: flex; align-items: center; gap: 8px; }
 .dshgb-page-record-time { color: var(--dshgb-muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
 .dshgb-page-record-via { color: var(--dshgb-muted); font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: color-mix(in oklch, var(--dshgb-muted) 10%, transparent); }
@@ -2055,6 +1935,8 @@ body[data-ds-dark-theme] .dshgb-page-card::after {
 .dshgb-set-masterhint { margin: 5px 0 0; color: var(--dshgb-muted); font-size: 11.5px; }
 .dshgb-set-masterswitch { position: relative; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
 .dshgb-set-masterlabel { font-size: 12.5px; font-weight: 600; }
+.dshgb-set-masterswitches { display: flex; flex-direction: column; margin-top: 12px; padding-top: 2px; border-top: 1px solid var(--dshgb-line); }
+.dshgb-set-masterswitches > .dshgb-gwfield { margin-top: 4px; border-top: 1px solid var(--dshgb-line); border-bottom: 0; padding-bottom: 0; }
 .dshgb-set-switch {
   position: relative;
   flex: none;

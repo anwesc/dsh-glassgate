@@ -265,3 +265,25 @@ it('warns about a seam with no matching redaction', async () => {
   expect(document.body.textContent).toContain('有内容绕过了输入框')
   expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(1)
 })
+
+it('unfolds a step detail under its row when the step is clicked', async () => {
+  const { client } = fakeSeams(() => [
+    { at: 1, seam: 'tool', kind: 'tool-result', tool: 'bash', counts: { phone: 2 }, total: 2 },
+  ])
+  render(
+    <PrivacyView sessionId="s1" t={t} records={createRecordStore(null)} seams={client} store={createSettingsStore(null)} />,
+  )
+  await act(async () => {
+    await Promise.resolve()
+  })
+  const node = document.querySelector('.dshgb-flow-node') as HTMLButtonElement
+  expect(node.getAttribute('aria-expanded')).toBe('false')
+  expect(document.querySelector('.dshgb-flow-detail')).toBeNull()
+  fireEvent.click(node)
+  expect(node.getAttribute('aria-expanded')).toBe('true')
+  expect(document.querySelector('.dshgb-flow-detail')).not.toBeNull()
+  // the detail repeats the category count it hit and the time it happened
+  expect(document.body.textContent).toContain('手机号×2')
+  fireEvent.click(node)
+  expect(document.querySelector('.dshgb-flow-detail')).toBeNull()
+})

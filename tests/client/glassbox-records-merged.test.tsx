@@ -67,3 +67,36 @@ it('says so when the gateway feed cannot be read', async () => {
   fireEvent.click(screen.getByRole('tab', { name: /page.tab.records/ }))
   expect(await screen.findByText('page.records.gatewayFeedFailed')).toBeTruthy()
 })
+
+it('shows one page of a long record list and expands it on demand', async () => {
+  const store = createSettingsStore(null)
+  let tick = 0
+  const records = createRecordStore(null, { id: () => `r${++tick}` })
+  for (let i = 0; i < 25; i += 1) {
+    records.append({
+      session: 'hashed',
+      via: 'replace',
+      items: [
+        { category: 'phone', ruleId: 'phone', count: 1, previews: [`138****${String(i).padStart(4, '0')}`], placeholder: '【手机号】' },
+      ],
+    })
+  }
+  render(
+    <GlassboxPage
+      t={t}
+      store={store}
+      records={records}
+      dictionary={createDictionaryStore(null)}
+      seams={createSeamClient(undefined)}
+      gatewayRecords={<div>gateway-panel-stub</div>}
+      gatewayFeed={async () => []}
+    />,
+  )
+  fireEvent.click(screen.getByRole('tab', { name: /page.tab.records/ }))
+  expect(await screen.findByText('page.records.shown')).toBeTruthy()
+  expect(document.querySelectorAll('.dshgb-page-record')).toHaveLength(20)
+  fireEvent.click(screen.getByRole('button', { name: 'page.records.showMore' }))
+  expect(document.querySelectorAll('.dshgb-page-record')).toHaveLength(25)
+  fireEvent.click(screen.getByRole('button', { name: 'page.records.showLess' }))
+  expect(document.querySelectorAll('.dshgb-page-record')).toHaveLength(20)
+})

@@ -58,7 +58,7 @@ export function formatDiagnostics(d: FeedbackDiagnostics): string {
   return [
     '### 诊断信息',
     '',
-    `- dsh-glassbox：${d.version}`,
+    `- dsh-glassgate：${d.version}`,
     `- DSH：${d.dshVersion}`,
     `- 系统：${d.system}`,
     `- Profile：${d.profile}`,

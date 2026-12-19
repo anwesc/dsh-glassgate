@@ -122,7 +122,7 @@ test('apply registers /privacy once dsh-commands is there, with its input kept o
     const def = registered[0]
     assert.equal(def?.name, 'privacy')
     assert.equal(def?.recordInput, false)
-    assert.match(def?.description ?? '', /隐私网关/)
+    assert.match(def?.description ?? '', /玻璃网关/)
     const r = def?.handler({ rawInput: ` test ${SENTINEL}` })
     assert.equal(r?.kind, 'success')
     assert.ok(!r?.text?.includes(SENTINEL))

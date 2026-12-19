@@ -336,6 +336,35 @@ function RecordList({ t, records }: { t: Translator; records: readonly Redaction
   )
 }
 
+/** How many records one page of the list shows before the "show more" button. */
+const RECORD_PAGE = 20
+
+/**
+ * The footer under a long record list: how many are visible, a "show more"
+ * button, and a way back to the first page once the list was expanded.
+ */
+function RecordMore({ t, total, shown, onMore, onLess }: { t: Translator; total: number; shown: number; onMore: () => void; onLess: () => void }): JSX.Element | null {
+  if (total <= RECORD_PAGE) return null
+  const visible = Math.min(shown, total)
+  return (
+    <div className="dshgb-page-more">
+      <span className="dshgb-page-more-count">
+        {t('page.records.shown').replace('{shown}', String(visible)).replace('{total}', String(total))}
+      </span>
+      {visible < total && (
+        <button type="button" className="dshgb-page-more-btn" onClick={onMore}>
+          {t('page.records.showMore').replace('{n}', String(total - visible))}
+        </button>
+      )}
+      {visible > RECORD_PAGE && (
+        <button type="button" className="dshgb-page-more-btn" onClick={onLess}>
+          {t('page.records.showLess')}
+        </button>
+      )}
+    </div>
+  )
+}
+
 interface RecordsProps {
   readonly t: Translator
   readonly records: RecordStore
@@ -387,6 +416,9 @@ function RecordsTab({ t, records, store, sessionId, gateway, gatewayFeed, gatewa
   const items = itemCount(all)
   const [gatewayRecent, setGatewayRecent] = useState<readonly GatewayRecordLike[] | undefined>(undefined)
   const [gatewayFailed, setGatewayFailed] = useState(false)
+  // A long list is cut to the first page; the user expands it page by page.
+  const [shown, setShown] = useState(RECORD_PAGE)
+  useEffect(() => { setShown(RECORD_PAGE) }, [source, filter, scope, sessionId])
   // The merged view reads the gateway log on demand: only while the "all"
   // source is showing, so composer-only use never calls the host.
   useEffect(() => {
@@ -492,8 +524,9 @@ function RecordsTab({ t, records, store, sessionId, gateway, gatewayFeed, gatewa
           {merged.length === 0
             ? <EmptyState title={t('page.records.empty')} hint={t('page.records.emptyHint')} />
             : (
+              <>
               <ol className="dshgb-page-records">
-                {merged.map((record, index) => (
+                {merged.slice(0, shown).map((record, index) => (
                   <li key={record.id} className="dshgb-page-record" data-layer={record.layer} style={{ ['--i' as string]: index }}>
                     <div className="dshgb-page-record-meta">
                       <time className="dshgb-page-record-time">{new Date(record.at).toLocaleString()}</time>
@@ -512,6 +545,12 @@ function RecordsTab({ t, records, store, sessionId, gateway, gatewayFeed, gatewa
                   </li>
                 ))}
               </ol>
+              <RecordMore
+                t={t} total={merged.length} shown={shown}
+                onMore={() => { setShown((n) => n + RECORD_PAGE) }}
+                onLess={() => { setShown(RECORD_PAGE) }}
+              />
+              </>
             )}
         </div>
         {recordSettings}
@@ -595,7 +634,16 @@ function RecordsTab({ t, records, store, sessionId, gateway, gatewayFeed, gatewa
         )}
         {list.length === 0
           ? <EmptyState title={all.length === 0 ? t('page.records.empty') : t('page.records.emptyFilter')} hint={all.length === 0 ? t('page.records.emptyHint') : undefined} />
-          : <RecordList t={t} records={list} />}
+          : (
+            <>
+              <RecordList t={t} records={list.slice(0, shown)} />
+              <RecordMore
+                t={t} total={list.length} shown={shown}
+                onMore={() => { setShown((n) => n + RECORD_PAGE) }}
+                onLess={() => { setShown(RECORD_PAGE) }}
+              />
+            </>
+          )}
       </div>
       {recordSettings}
     </>
