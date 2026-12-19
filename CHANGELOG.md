@@ -1,6 +1,12 @@
 # Changelog
 
-## 未发布
+## 1.0.1 — 2026-12-19
+
+### 发布改为 npm Trusted Publishing
+
+- 推 `v*.*.*` tag 触发 `.github/workflows/release.yml`：用 OIDC（`id-token: write`）换 npm 短期凭据发布，不再依赖 `NPM_TOKEN` / OTP；`tag` 与 `package.json` 版本不一致会失败，已发布的版本跳过；发布后按 annotated tag 的说明创建 GitHub Release。
+- 发版步骤：改 `package.json` 版本并提交 → `git tag -a v1.0.1 -m "release v1.0.1"` → `git push origin v1.0.1`。
+- 相对 1.0.0 无功能改动。
 
 ### 设置项按页归位（2026-12-19）
 
