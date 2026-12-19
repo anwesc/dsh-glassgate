@@ -71,7 +71,7 @@ it('clears records through the real facade and reports its count', () => {
   expect(setDraft).toHaveBeenCalledTimes(1)
 
   render(createElement(Page, {}))
-  fireEvent.click(screen.getByRole('tab', { name: /page.tab.settings/ }))
+  fireEvent.click(screen.getByRole('tab', { name: /page.tab.records/ }))
   fireEvent.click(screen.getByLabelText('settings.clearRecords'))
   fireEvent.click(screen.getByLabelText('settings.clearConfirm'))
   expect(screen.getByText('settings.cleared (1)')).toBeTruthy()

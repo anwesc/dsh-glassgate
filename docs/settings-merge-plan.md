@@ -182,3 +182,13 @@
 - **设置页**：`SettingsSection.tsx` 重写为一份网格：发送前 / 出网两个开关并排（各叫各的）→ 13 类共享开关 → 替换与还原（样式、同类编号、预览 + 网关的 shape / maskKeys / restoreLog / toolGuard）→ 记录（三档联动 + keepDays / recordContext / vendorView + 清除）→ 出口脱敏 → 高级（highEntropy、hostObserve、intercept、excludeProviders、showPanel）→ 关于 / 词典 / 语言。不再嵌 `ConfigSection`；网关控件从 `useGatewayConfig` 来（从 `ConfigSection` 抽出，插件详情页也共用）。
 - **记录联动**：`mergedRecordMode` 取两边更保守的一档；不一致时显示 `settings.recordsMismatch`。`setRecordMode` 先 `gw.write(record, want)`（可能弹风险确认），成功后才 `patch({records})`；取消 / 失败两边都不变。
 - **验证**：typecheck 过；vitest 35 文件 232 条全过（含新增 `tests/client/settings-gateway-merge.test.tsx` 5 条、词典替换测试）；`node --test` 727 条 720 过 / 7 条 Windows 环境性失败（同基线）；`npm run build` 重打 `lib/`；README / README.en / CHANGELOG 更新。
+
+## 第二轮（2026-12-19 晚）
+
+老大看过后提了三点：设置页配色与控件要跟玻璃盒统一；配置项回到它管的页面去；个人信息默认要脱敏。做法：
+
+- **控件样式统一**：新增 `src/client/ui/GatewayField.tsx`，网关的开关 / 下拉 / 计数 / 词表 / provider 网格改用玻璃盒的控件与 CSS 类（`.dshgb-gwfield-*`）；`Select` 加 `disabled`。设置页不再画第二套表单。
+- **按页归位**：`SettingsSection` 增加 `part` 参数，只渲染当前页那一段。`general`（设置页）= 保护开关、13 类、替换与还原、高级、关于、语言；`records`（记录页底部）= 三档记录方式、`keepDays` / `recordContext` / `vendorView`、清除记录；`flow`（数据流页底部）= `hostObserve` + 出口脱敏 `egressHosts` / `egressPersonal` / `egressNonJson`。设置页不再画词典卡（词典页已有）。
+- **默认值**：`egressPersonal` 默认 `false` → `true`（`config.ts` 的 schema 与 `defaults` 两处）；`composer.categories` 仍 13 类全开。
+- **测试**：`SettingsSection` 三个新增测试按 `part` 重写断言；`settings-facade.test.tsx` 改为点「记录」页签后找清除按钮。
+- **验证**：typecheck 过；vitest 35 文件 232 条全过；`node --test` 727 条 720 过 / 7 条 Windows 环境性失败（同基线）。

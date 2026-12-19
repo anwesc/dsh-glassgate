@@ -105,3 +105,11 @@ test('the old words list still works and joins the dictionary without duplicates
     ['Legacy'],
   )
 })
+
+test('personal data is covered by default, including on the outbound egress layer', () => {
+  const cfg = resolveConfig({})
+  assert.equal(Object.values(cfg.categories).filter(Boolean).length, 13)
+  assert.equal(cfg.personal, true)
+  assert.equal(cfg.secrets, true)
+  assert.equal(cfg.egressPersonal, true)
+})

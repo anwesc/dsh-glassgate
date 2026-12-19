@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 设置项按页归位（2026-12-19）
+
+- **控件跟着管的事走**：DSHG → 设置 只留「通用」段（保护开关、13 类、替换与还原、高级、关于、语言）。记录三档方式、`keepDays` / `recordContext` / `vendorView` 与「清除记录」挪到 **记录** 页底部；`hostObserve` 与出口脱敏（`egressHosts` / `egressPersonal` / `egressNonJson`）挪到 **数据流** 页底部；**词典** 页已经是共用的那份词典，设置页不再重复画一张卡。
+- **视觉统一**：网关字段改用玻璃盒的控件（新 `src/client/ui/GatewayField.tsx`：开关、下拉、计数、词表、provider 网格），沿用同一套颜色与排版；`Select` 增加 `disabled`。设置页、记录页、数据流页各用一份 `SettingsSection`（`part="general" | "records" | "flow"`），不重复渲染控件。
+- **个人信息默认脱敏**：`egressPersonal` 默认从 `false` 改为 `true`（出口脱敏也默认盖住个人信息）；`composer.categories` 的 13 类仍默认全开。
+- 测试：vitest 35 个文件 232 条通过；`node --test` 727 条，720 通过、7 条 Windows 环境性失败（与基线相同）。
+
 ### 设置页合一（2026-12-19）
 
 - **设置只有一页**：DSHG → 设置 不再嵌 dsh-privacy-gateway 原来的 `ConfigSection`。玻璃盒的卡片和网关的 15 个页面字段按语义合成一页：保护开关（发送前 / 出网）→ 13 类检测内容 → 替换与还原 → 记录 → 出口脱敏 → 高级（高熵、Host 观测、拦截层、provider 排除、隐私页签）。网关控件抽成共用 `useGatewayConfig`（`src/gateway/client/useGatewayConfig.ts`：表单镜像、写队列、风险确认、provider 列表）；插件详情页原有的 `plugins.bundle.config` / `plugins.row.config` 注册仍可用。

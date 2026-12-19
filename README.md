@@ -62,12 +62,12 @@ dsh plugin --profile <profile> add ./dsh-glassgate-1.0.0.tgz
 | `shape` | `false` | 用同形态的假 key 代替占位符 |
 | `restoreLog` | `false`（patch 设为 `true`） | 网关自己的占位符在展示/日志里还原 |
 | `maskKeys` | `true` | 键名本身像敏感值时也脱敏 |
-| `egressHosts` / `egressPersonal` / `egressNonJson` | `[]` / `false` / `block` | 单向出口（长期存储请求） |
+| `egressHosts` / `egressPersonal` / `egressNonJson` | `[]` / `true` / `block` | 单向出口（长期存储请求）；默认连个人信息也脱敏 |
 | `record` / `keepDays` / `keepMegabytes` / `keepRecords` | `true` / `30` / `100` / `500` | 出站脱敏记录（按天 JSONL、HMAC、保留上限） |
 | `vendorView` / `recordContext` | `false` / `true` | 厂商视图 / 记录附带上下文 |
 | `showPanel` | `false` | 会话顶部显示隐私页签 |
 
-**设置只有一页**（2026-12-19）：DSHG → 设置 直接画合并后的控件，不再嵌一份网关的 `ConfigSection`。玻璃盒的控件读写 Cordis config 的 `composer` 段（volatile，热改、跨浏览器同步），网关的 15 个页面字段按语义并入同一组卡片（脱敏开关 / 类别 / 替换与还原 / 记录 / 出口脱敏 / 高级），全部走同一个 `useGatewayConfig`（表单镜像、写队列、风险确认）。13 类只画一套开关：改了它，发送前扫描与网关自动脱敏同时生效。旧 `allow` 放行名单已删除（没有「放行」例外：默认都脱敏）。
+**设置只有一页，控件跟着管的事走**（2026-12-19）：DSHG → 设置 只放「通用」段——保护开关（发送前 / 出网）、13 类检测内容、替换与还原、高级（highEntropy、intercept、excludeProviders、showPanel）、关于与语言；不再嵌一份网关的 `ConfigSection`。玻璃盒的控件读写 Cordis config 的 `composer` 段（volatile，热改、跨浏览器同步），网关的 15 个页面字段按语义拆进对应页：**记录**页底部有三档记录方式（`composer.records` + 网关 `record` 联动）、`keepDays` / `recordContext` / `vendorView` 和「清除记录」；**数据流**页底部有 Host 观测开关和出口脱敏（`egressHosts` / `egressPersonal` / `egressNonJson`）；**词典**页管发送前与网关共用的那份词典。全部走同一个 `useGatewayConfig`（表单镜像、写队列、风险确认）和玻璃盒的控件样式。13 类只画一套开关：改了它，发送前扫描与网关自动脱敏同时生效。旧 `allow` 放行名单已删除（没有「放行」例外：默认都脱敏）；`egressPersonal` 默认 true。
 首次绑定表单时会把旧的 `localStorage` 快照（`dshgb.settings.v1`）迁移一次并删掉旧键；已有 `composer` 时不覆盖。表单不可用时回退到 `localStorage`。
 
 **一份词典（2026-12-19）**：发送前与网关共用同一份词典，存在 Cordis config 的 `composer.dictionary`（`[{ value, category, note, replacement?, replacementText? }]`，volatile，热改，跨浏览器同步）。**DSHG → 词典** 的增删改直接写回 `composer.dictionary`；网关 host 的 `resolveConfig` 把这些词并入 `words`（去重）走 TERM 规则。每条词条可选自己的替换方式（`replacement`）：`placeholder` 占位符、`mask` 掩码、`custom` 自定义文本（`replacementText`）；留空则跟随全局样式。旧 `localStorage` 词典（`dshgb.dictionary.v1`）在首次绑定表单时迁移并删键（config 已有词典时不覆盖）；旧 `words` 仍可从 Cordis config 手写（兼容保留），但已从配置页隐藏。

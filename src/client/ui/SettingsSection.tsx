@@ -1,4 +1,4 @@
-import { createElement, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { CATEGORY_ORDER } from '../detector/types.ts'
 import type { Translator } from '../kit.ts'
@@ -8,11 +8,11 @@ import type { RecordStore } from '../store/records.ts'
 import type { DictionaryStore } from '../store/dictionary.ts'
 import type { Settings, SettingsStore } from '../store/settings.ts'
 import { DictionarySection } from './DictionarySection.tsx'
+import { GatewayField, SwitchRow } from './GatewayField.tsx'
 import { Select } from './Select.tsx'
 import type { UpdateController } from './useUpdateController.ts'
-import { Row } from '../../gateway/client/configControls.ts'
-import { FIELDS, inline, switchValue, type FieldSpec } from '../../gateway/client/fields.ts'
-import type { Key as GatewayKey, T as GatewayT } from '../../gateway/client/locales.ts'
+import { FIELDS, switchValue, type FieldSpec } from '../../gateway/client/fields.ts'
+import type { T as GatewayT } from '../../gateway/client/locales.ts'
 import type { ClientCtx } from '../../gateway/client/rpc.ts'
 import { useGatewayConfig, type GatewayConfig, type RowForm } from '../../gateway/client/useGatewayConfig.ts'
 
@@ -34,6 +34,12 @@ export interface GatewaySettingsBinding {
 export interface SettingsSectionProps {
   readonly t: Translator
   readonly store: SettingsStore
+  /**
+   * Which part of the settings the page shows: the general settings tab, the
+   * record settings under the records tab, or the outbound settings under the
+   * flow tab. Defaults to the general part.
+   */
+  readonly part?: 'general' | 'records' | 'flow'
   /** The user's custom dictionary; absent hides the manager. */
   readonly dictionary?: DictionaryStore
   /** Optional records facade; absent disables clearing (nothing to clear). */
@@ -75,36 +81,6 @@ function SettingsCard({
       )}
       <div className="dshgb-set-cardbody">{children}</div>
     </section>
-  )
-}
-
-/** A switch-styled checkbox that keeps the native input for accessibility. */
-function SwitchRow({
-  label,
-  hint,
-  checked,
-  onChange,
-}: {
-  label: string
-  hint?: string
-  checked: boolean
-  onChange: (next: boolean) => void
-}): JSX.Element {
-  return (
-    <label className="dshgb-set-switchrow">
-      <input
-        type="checkbox"
-        className="dshgb-set-input"
-        aria-label={label}
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      <span className="dshgb-set-switch" aria-hidden="true"><span className="dshgb-set-switch-knob" /></span>
-      <span className="dshgb-set-switchtext">
-        <span className="dshgb-set-switchlabel">{label}</span>
-        {hint !== undefined && <span className="dshgb-set-switchhint">{hint}</span>}
-      </span>
-    </label>
   )
 }
 
@@ -156,7 +132,7 @@ interface SettingsViewProps extends SettingsSectionProps {
   readonly gwT: GatewayT | undefined
 }
 
-function SettingsView({ t, store, records, dictionary, update, gateway, clearGatewayRecords, gw, gwT }: SettingsViewProps): JSX.Element {
+function SettingsView({ t, store, records, dictionary, update, gateway, clearGatewayRecords, gw, gwT, part = 'general' }: SettingsViewProps): JSX.Element {
   const [settings, setSettings] = useState<Settings>(() => store.get())
   const [confirming, setConfirming] = useState(false)
   const [cleared, setCleared] = useState<ClearedState | null>(null)
@@ -215,23 +191,10 @@ function SettingsView({ t, store, records, dictionary, update, gateway, clearGat
 
   const gatewayOn = gw !== undefined && gwT !== undefined
 
-  /** One gateway field as a row of the merged page, labelled in the gateway's own words. */
+  /** One gateway field drawn with the page's own controls (GatewayField). */
   const gatewayRow = (key: FieldSpec['key']): ReactNode => {
     if (gw === undefined || gwT === undefined) return null
-    const f = fieldFor(key)
-    return createElement(
-      Row,
-      {
-        key,
-        title: gwT(`cfg.f.${key}` as GatewayKey),
-        titleId: `${gw.ids}${key}`,
-        hint: gwT(`cfg.f.${key}.hint` as GatewayKey),
-        note: gw.showHint(f),
-        inline: inline(f),
-        half: f.half === true,
-      },
-      gw.control(f),
-    )
+    return <GatewayField key={key} gwT={gwT} gw={gw} field={fieldFor(key)} />
   }
 
   // The record mode is one choice over two stored fields: the composer's
@@ -259,233 +222,243 @@ function SettingsView({ t, store, records, dictionary, update, gateway, clearGat
     })
   }
 
+  const general = part === 'general'
+  const recordsPart = part === 'records'
+  const flowPart = part === 'flow'
+
   return (
     <div className="dshgb-set dshgb-scope">
       <div className="dshgb-set-grid">
-        <SettingsCard index={0}>
-          <div className="dshgb-set-master">
-            <div className="dshgb-set-mastertext">
-              <h2>{t('settings.title')}</h2>
-              <p className="dshgb-set-masterhint">{t('settings.masterHint')}</p>
-            </div>
-            <label className="dshgb-set-masterswitch">
-              <input
-                type="checkbox"
-                className="dshgb-set-input"
-                aria-label={t('settings.enabled')}
-                checked={settings.enabled}
-                onChange={(event) => patch({ enabled: event.target.checked })}
-              />
-              <span className="dshgb-set-switch" aria-hidden="true"><span className="dshgb-set-switch-knob" /></span>
-              <span className="dshgb-set-masterlabel">{t('settings.enabled')}</span>
-            </label>
-          </div>
-          {gatewayOn && <div className="dshgb-set-gwrows dshgb-set-gwrows-first">{gatewayRow('enabled')}</div>}
-        </SettingsCard>
+        {general && (
+          <>
+            <SettingsCard index={0}>
+              <div className="dshgb-set-master">
+                <div className="dshgb-set-mastertext">
+                  <h2>{t('settings.title')}</h2>
+                  <p className="dshgb-set-masterhint">{t('settings.masterHint')}</p>
+                </div>
+                <label className="dshgb-set-masterswitch">
+                  <input
+                    type="checkbox"
+                    className="dshgb-set-input"
+                    aria-label={t('settings.enabled')}
+                    checked={settings.enabled}
+                    onChange={(event) => patch({ enabled: event.target.checked })}
+                  />
+                  <span className="dshgb-set-switch" aria-hidden="true"><span className="dshgb-set-switch-knob" /></span>
+                  <span className="dshgb-set-masterlabel">{t('settings.enabled')}</span>
+                </label>
+              </div>
+              {gatewayOn && <div className="dshgb-set-gwrows dshgb-set-gwrows-first">{gatewayRow('enabled')}</div>}
+            </SettingsCard>
 
-        <SettingsCard
-          index={1}
-          title={t('settings.categories')}
-          hint={t('settings.categoriesHint').replace('{on}', String(enabledCount)).replace('{total}', String(CATEGORIES.length))}
-        >
-          <div className="dshgb-set-categories">
-            {CATEGORIES.map((category) => (
-              <label key={category} className="dshgb-set-cat" data-on={settings.categories[category] ? 'true' : 'false'}>
-                <input
-                  type="checkbox"
-                  className="dshgb-set-input"
-                  aria-label={t(`category.${category}`)}
-                  checked={settings.categories[category]}
-                  onChange={(event) =>
-                    patch({
-                      categories: { ...settings.categories, [category]: event.target.checked },
-                    })
-                  }
+            <SettingsCard
+              index={1}
+              title={t('settings.categories')}
+              hint={t('settings.categoriesHint').replace('{on}', String(enabledCount)).replace('{total}', String(CATEGORIES.length))}
+            >
+              <div className="dshgb-set-categories">
+                {CATEGORIES.map((category) => (
+                  <label key={category} className="dshgb-set-cat" data-on={settings.categories[category] ? 'true' : 'false'}>
+                    <input
+                      type="checkbox"
+                      className="dshgb-set-input"
+                      aria-label={t(`category.${category}`)}
+                      checked={settings.categories[category]}
+                      onChange={(event) =>
+                        patch({
+                          categories: { ...settings.categories, [category]: event.target.checked },
+                        })
+                      }
+                    />
+                    <span className="dshgb-set-cat-tick" aria-hidden="true">
+                      <svg viewBox="0 0 12 12" width="10" height="10"><path d="M2 6.2 4.8 9 10 3.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                    </span>
+                    <span className="dshgb-set-cat-label">{t(`category.${category}`)}</span>
+                  </label>
+                ))}
+              </div>
+            </SettingsCard>
+
+            <SettingsCard index={2} title={t('settings.style')} hint={t('settings.styleHint')} wide>
+              <div className="dshgb-set-styles" role="radiogroup" aria-label={t('settings.style')}>
+                <label className="dshgb-set-style" data-on={settings.style === 'mask' ? 'true' : 'false'}>
+                  <input
+                    type="radio"
+                    className="dshgb-set-input"
+                    name="dshgb-style"
+                    aria-label={t('settings.styleMask')}
+                    checked={settings.style === 'mask'}
+                    onChange={() => patch({ style: 'mask' })}
+                  />
+                  <span className="dshgb-set-style-dot" aria-hidden="true" />
+                  <span className="dshgb-set-style-text">
+                    <span className="dshgb-set-style-title">{t('settings.styleMask')}</span>
+                    <span className="dshgb-set-style-desc">{t('settings.styleMaskHint')}</span>
+                  </span>
+                </label>
+                <label className="dshgb-set-style" data-on={settings.style === 'placeholder' ? 'true' : 'false'}>
+                  <input
+                    type="radio"
+                    className="dshgb-set-input"
+                    name="dshgb-style"
+                    aria-label={t('settings.styleTag')}
+                    checked={settings.style === 'placeholder'}
+                    onChange={() => patch({ style: 'placeholder' })}
+                  />
+                  <span className="dshgb-set-style-dot" aria-hidden="true" />
+                  <span className="dshgb-set-style-text">
+                    <span className="dshgb-set-style-title">{t('settings.styleTag')}</span>
+                    <span className="dshgb-set-style-desc">{t('settings.styleTagHint')}</span>
+                  </span>
+                </label>
+                <SwitchRow
+                  label={t('settings.numberPlaceholders')}
+                  checked={settings.numberPlaceholders}
+                  onChange={(next) => patch({ numberPlaceholders: next })}
                 />
-                <span className="dshgb-set-cat-tick" aria-hidden="true">
-                  <svg viewBox="0 0 12 12" width="10" height="10"><path d="M2 6.2 4.8 9 10 3.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                </span>
-                <span className="dshgb-set-cat-label">{t(`category.${category}`)}</span>
-              </label>
-            ))}
-          </div>
-        </SettingsCard>
-
-        <SettingsCard index={2} title={t('settings.style')} hint={t('settings.styleHint')} wide>
-          <div className="dshgb-set-styles" role="radiogroup" aria-label={t('settings.style')}>
-            <label className="dshgb-set-style" data-on={settings.style === 'mask' ? 'true' : 'false'}>
-              <input
-                type="radio"
-                className="dshgb-set-input"
-                name="dshgb-style"
-                aria-label={t('settings.styleMask')}
-                checked={settings.style === 'mask'}
-                onChange={() => patch({ style: 'mask' })}
-              />
-              <span className="dshgb-set-style-dot" aria-hidden="true" />
-              <span className="dshgb-set-style-text">
-                <span className="dshgb-set-style-title">{t('settings.styleMask')}</span>
-                <span className="dshgb-set-style-desc">{t('settings.styleMaskHint')}</span>
-              </span>
-            </label>
-            <label className="dshgb-set-style" data-on={settings.style === 'placeholder' ? 'true' : 'false'}>
-              <input
-                type="radio"
-                className="dshgb-set-input"
-                name="dshgb-style"
-                aria-label={t('settings.styleTag')}
-                checked={settings.style === 'placeholder'}
-                onChange={() => patch({ style: 'placeholder' })}
-              />
-              <span className="dshgb-set-style-dot" aria-hidden="true" />
-              <span className="dshgb-set-style-text">
-                <span className="dshgb-set-style-title">{t('settings.styleTag')}</span>
-                <span className="dshgb-set-style-desc">{t('settings.styleTagHint')}</span>
-              </span>
-            </label>
-            <SwitchRow
-              label={t('settings.numberPlaceholders')}
-              checked={settings.numberPlaceholders}
-              onChange={(next) => patch({ numberPlaceholders: next })}
-            />
-          </div>
-          <div className="dshgb-set-preview" aria-live="polite">
-            <span className="dshgb-set-preview-label">{t('settings.previewLabel')}</span>
-            <div className="dshgb-set-preview-rows">
-              <div className="dshgb-set-preview-row">
-                <span className="dshgb-set-preview-tag">{t('settings.previewBefore')}</span>
-                <code>{PREVIEW_SAMPLE}</code>
               </div>
-              <div className="dshgb-set-preview-row dshgb-set-preview-after">
-                <span className="dshgb-set-preview-tag">{t('settings.previewAfter')}</span>
-                <code>{preview}</code>
+              <div className="dshgb-set-preview" aria-live="polite">
+                <span className="dshgb-set-preview-label">{t('settings.previewLabel')}</span>
+                <div className="dshgb-set-preview-rows">
+                  <div className="dshgb-set-preview-row">
+                    <span className="dshgb-set-preview-tag">{t('settings.previewBefore')}</span>
+                    <code>{PREVIEW_SAMPLE}</code>
+                  </div>
+                  <div className="dshgb-set-preview-row dshgb-set-preview-after">
+                    <span className="dshgb-set-preview-tag">{t('settings.previewAfter')}</span>
+                    <code>{preview}</code>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
-          {gatewayOn && (
-            <div className="dshgb-set-gwrows">
-              {gatewayRow('shape')}
-              {gatewayRow('maskKeys')}
-              {gatewayRow('restoreLog')}
-              {gatewayRow('toolGuard')}
-            </div>
-          )}
-        </SettingsCard>
-
-        <SettingsCard index={3} title={t('settings.recordTitle')} hint={t('settings.recordHint')}>
-          <div className="dshgb-set-fields">
-            <div className="dshgb-set-field">
-              <span className="dshgb-set-field-label">{t('settings.records')}</span>
-              <Select
-                label={t('settings.records')}
-                value={recordMode}
-                options={[
-                  { value: 'off', label: t('settings.recordsOff') },
-                  { value: 'session', label: t('settings.recordsSession') },
-                  { value: 'persist', label: t('settings.recordsPersist') },
-                ]}
-                onChange={(next) => setRecordMode(next as Settings['records'])}
-              />
-            </div>
-            {recordMismatch && (
-              <p className="dshgb-set-note" role="status">{t('settings.recordsMismatch')}</p>
-            )}
-            {gatewayOn && (
-              <div className="dshgb-set-gwrows">
-                {gatewayRow('keepDays')}
-                {gatewayRow('recordContext')}
-                {gatewayRow('vendorView')}
-              </div>
-            )}
-            <div className="dshgb-set-clear">
-              <button
-                type="button"
-                className="dshgb-settings-btn dshgb-set-clearbtn"
-                aria-label={t(confirming ? 'settings.clearConfirm' : 'settings.clearRecords')}
-                disabled={records === undefined}
-                onClick={clearRecords}
-              >
-                {t(confirming ? 'settings.clearConfirm' : 'settings.clearRecords')}
-              </button>
-              {cleared !== null && (
-                <span className="dshgb-settings-status" role="status" aria-live="polite">
-                  {t('settings.cleared')}
-                  {cleared.count !== null ? ` (${cleared.count})` : ''}
-                </span>
+              {gatewayOn && (
+                <div className="dshgb-set-gwrows">
+                  {gatewayRow('shape')}
+                  {gatewayRow('maskKeys')}
+                  {gatewayRow('restoreLog')}
+                  {gatewayRow('toolGuard')}
+                </div>
               )}
-              {gatewayClearFailed && (
-                <span className="dshgb-settings-status" role="alert">
-                  {t('settings.clearGatewayFailed')}
-                </span>
-              )}
-            </div>
-          </div>
-        </SettingsCard>
+            </SettingsCard>
 
-        {gatewayOn && (
-          <SettingsCard index={4} title={t('settings.egress')} hint={t('settings.egressHint')}>
-            <div className="dshgb-set-gwrows">
-              {gatewayRow('egressHosts')}
-              {gatewayRow('egressPersonal')}
-              {gatewayRow('egressNonJson')}
-            </div>
-          </SettingsCard>
-        )}
-
-        <SettingsCard index={5} title={t('settings.advanced')}>
-          <div className="dshgb-set-fields">
-            <div className="dshgb-set-field">
-              <span className="dshgb-set-field-label">{t('settings.highEntropy')}</span>
-              <Select
-                label={t('settings.highEntropy')}
-                value={settings.highEntropy}
-                options={[
-                  { value: 'off', label: t('settings.highEntropyOff') },
-                  { value: 'hint', label: t('settings.highEntropyHint') },
-                  { value: 'check', label: t('settings.highEntropyCheck') },
-                ]}
-                onChange={(next) => patch({ highEntropy: next })}
-              />
-            </div>
-            <SwitchRow
-              label={t('settings.hostObserve')}
-              hint={t('settings.hostObserveHint')}
-              checked={settings.hostObserve}
-              onChange={(next) => patch({ hostObserve: next })}
-            />
-            {gatewayOn && (
-              <div className="dshgb-set-gwrows">
-                {gatewayRow('intercept')}
-                {gatewayRow('excludeProviders')}
-                {gatewayRow('showPanel')}
+            <SettingsCard index={3} title={t('settings.advanced')}>
+              <div className="dshgb-set-fields">
+                <div className="dshgb-set-field">
+                  <span className="dshgb-set-field-label">{t('settings.highEntropy')}</span>
+                  <Select
+                    label={t('settings.highEntropy')}
+                    value={settings.highEntropy}
+                    options={[
+                      { value: 'off', label: t('settings.highEntropyOff') },
+                      { value: 'hint', label: t('settings.highEntropyHint') },
+                      { value: 'check', label: t('settings.highEntropyCheck') },
+                    ]}
+                    onChange={(next) => patch({ highEntropy: next })}
+                  />
+                </div>
+                {gatewayOn && (
+                  <div className="dshgb-set-gwrows">
+                    {gatewayRow('intercept')}
+                    {gatewayRow('excludeProviders')}
+                    {gatewayRow('showPanel')}
+                  </div>
+                )}
               </div>
+            </SettingsCard>
+
+            {update !== undefined && (
+              <SettingsCard index={4} title={t('about.title')} wide>
+                <AboutSection t={t} update={update} />
+              </SettingsCard>
             )}
-          </div>
-        </SettingsCard>
 
-        {update !== undefined && (
-          <SettingsCard index={6} title={t('about.title')} wide>
-            <AboutSection t={t} update={update} />
+            <SettingsCard index={5}>
+              <div className="dshgb-set-language">
+                <span>{t('settings.language')}</span>
+                <span className="dshgb-set-language-value">{t('settings.languageHost')}</span>
+              </div>
+            </SettingsCard>
+
+            {gatewayOn && (
+              <p className="dshgb-set-foot pgw-cfg__foot">
+                {gwT('cfg.applies')} {gwT('cfg.others')}
+              </p>
+            )}
+          </>
+        )}
+
+        {recordsPart && (
+          <SettingsCard index={0} title={t('settings.recordTitle')} hint={t('settings.recordHint')}>
+            <div className="dshgb-set-fields">
+              <div className="dshgb-set-field">
+                <span className="dshgb-set-field-label">{t('settings.records')}</span>
+                <Select
+                  label={t('settings.records')}
+                  value={recordMode}
+                  options={[
+                    { value: 'off', label: t('settings.recordsOff') },
+                    { value: 'session', label: t('settings.recordsSession') },
+                    { value: 'persist', label: t('settings.recordsPersist') },
+                  ]}
+                  onChange={(next) => setRecordMode(next as Settings['records'])}
+                />
+              </div>
+              {recordMismatch && (
+                <p className="dshgb-set-note" role="status">{t('settings.recordsMismatch')}</p>
+              )}
+              {gatewayOn && (
+                <div className="dshgb-set-gwrows">
+                  {gatewayRow('keepDays')}
+                  {gatewayRow('recordContext')}
+                  {gatewayRow('vendorView')}
+                </div>
+              )}
+              <div className="dshgb-set-clear">
+                <button
+                  type="button"
+                  className="dshgb-settings-btn dshgb-set-clearbtn"
+                  aria-label={t(confirming ? 'settings.clearConfirm' : 'settings.clearRecords')}
+                  disabled={records === undefined}
+                  onClick={clearRecords}
+                >
+                  {t(confirming ? 'settings.clearConfirm' : 'settings.clearRecords')}
+                </button>
+                {cleared !== null && (
+                  <span className="dshgb-settings-status" role="status" aria-live="polite">
+                    {t('settings.cleared')}
+                    {cleared.count !== null ? ` (${cleared.count})` : ''}
+                  </span>
+                )}
+                {gatewayClearFailed && (
+                  <span className="dshgb-settings-status" role="alert">
+                    {t('settings.clearGatewayFailed')}
+                  </span>
+                )}
+              </div>
+            </div>
           </SettingsCard>
         )}
 
-        {dictionary !== undefined && (
-          <SettingsCard index={7} title={t('dictionary.legend')}>
-            <DictionarySection t={t} store={dictionary} />
-          </SettingsCard>
-        )}
-
-        <SettingsCard index={8}>
-          <div className="dshgb-set-language">
-            <span>{t('settings.language')}</span>
-            <span className="dshgb-set-language-value">{t('settings.languageHost')}</span>
-          </div>
-        </SettingsCard>
-
-        {gatewayOn && (
-          <p className="dshgb-set-foot pgw-cfg__foot">
-            {gwT('cfg.applies')} {gwT('cfg.others')}
-          </p>
+        {flowPart && (
+          <>
+            <SettingsCard index={0} title={t('page.tab.flow')} hint={t('settings.flowHint')}>
+              <SwitchRow
+                label={t('settings.hostObserve')}
+                hint={t('settings.hostObserveHint')}
+                checked={settings.hostObserve}
+                onChange={(next) => patch({ hostObserve: next })}
+              />
+            </SettingsCard>
+            {gatewayOn && (
+              <SettingsCard index={1} title={t('settings.egress')} hint={t('settings.egressHint')}>
+                <div className="dshgb-set-gwrows">
+                  {gatewayRow('egressHosts')}
+                  {gatewayRow('egressPersonal')}
+                  {gatewayRow('egressNonJson')}
+                </div>
+              </SettingsCard>
+            )}
+          </>
         )}
       </div>
       {gatewayOn && gw !== undefined ? gw.confirmation : null}

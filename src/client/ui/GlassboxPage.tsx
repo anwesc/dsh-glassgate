@@ -343,6 +343,10 @@ interface RecordsProps {
   readonly sessionId: string | undefined
   readonly gateway?: ReactNode
   readonly gatewayFeed?: () => Promise<readonly GatewayRecordLike[] | undefined>
+  /** The gateway configuration form, for the record settings shown under this tab. */
+  readonly gatewaySettings?: GatewaySettingsBinding
+  /** Clears the gateway's masking records together with the composer-side ones. */
+  readonly clearGatewayRecords?: () => Promise<boolean>
 }
 
 /** Gateway value kinds that have a glassbox category label; the rest keep their kind name. */
@@ -361,7 +365,7 @@ function gatewayKindLabel(t: Translator, kind: string): string {
   return category === undefined ? kind : t(`category.${category}`)
 }
 
-function RecordsTab({ t, records, store, sessionId, gateway, gatewayFeed }: RecordsProps): JSX.Element {
+function RecordsTab({ t, records, store, sessionId, gateway, gatewayFeed, gatewaySettings, clearGatewayRecords }: RecordsProps): JSX.Element {
   // Two record sources, one tab: the composer-side redaction log (this plugin's
   // own store) and the gateway's request log. Both are shown under Records so
   // a session has a single place to look.
@@ -452,11 +456,23 @@ function RecordsTab({ t, records, store, sessionId, gateway, gatewayFeed }: Reco
         </div>
       )
 
+  // The record settings sit under the records they configure: the shared
+  // record mode, the gateway's retention and the clear action.
+  const recordSettings = (
+    <SettingsSection
+      part="records"
+      t={t} store={store} records={records}
+      gateway={gatewaySettings}
+      clearGatewayRecords={clearGatewayRecords}
+    />
+  )
+
   if (gateway !== undefined && source === 'gateway') {
     return (
       <>
         {sourceSwitch}
         <div className="dshgb-page-card dshgb-page-card-gateway">{gateway}</div>
+        {recordSettings}
       </>
     )
   }
@@ -498,6 +514,7 @@ function RecordsTab({ t, records, store, sessionId, gateway, gatewayFeed }: Reco
               </ol>
             )}
         </div>
+        {recordSettings}
       </>
     )
   }
@@ -580,6 +597,7 @@ function RecordsTab({ t, records, store, sessionId, gateway, gatewayFeed }: Reco
           ? <EmptyState title={all.length === 0 ? t('page.records.empty') : t('page.records.emptyFilter')} hint={all.length === 0 ? t('page.records.emptyHint') : undefined} />
           : <RecordList t={t} records={list} />}
       </div>
+      {recordSettings}
     </>
   )
 }
@@ -589,6 +607,8 @@ interface FlowProps {
   readonly store: SettingsStore
   readonly seams: SeamClient
   readonly sessionId: string | undefined
+  /** The gateway configuration form, for the outbound settings shown under this tab. */
+  readonly gatewaySettings?: GatewaySettingsBinding
 }
 
 /**
@@ -603,7 +623,7 @@ function sessionLabel(item: SeamSession): string {
   return item.session.length > 10 ? `…${item.session.slice(-8)}` : item.session
 }
 
-function FlowTab({ t, store, seams, sessionId }: FlowProps): JSX.Element {
+function FlowTab({ t, store, seams, sessionId, gatewaySettings }: FlowProps): JSX.Element {
   const settings = useSettings(store)
   const [observations, setObservations] = useState<readonly SeamObservation[]>([])
   const [sessions, setSessions] = useState<readonly SeamSession[]>([])
@@ -737,6 +757,7 @@ function FlowTab({ t, store, seams, sessionId }: FlowProps): JSX.Element {
                 </>
               )}
       </div>
+      <SettingsSection part="flow" t={t} store={store} gateway={gatewaySettings} />
     </>
   )
 }
@@ -776,10 +797,11 @@ export function GlassboxPage({
           <RecordsTab
             t={t} records={records} store={store} sessionId={sessionId}
             gateway={gatewayRecords} gatewayFeed={gatewayFeed}
+            gatewaySettings={gatewaySettings} clearGatewayRecords={clearGatewayRecords}
           />
         )
       case 'flow':
-        return <FlowTab t={t} store={store} seams={seams} sessionId={sessionId} />
+        return <FlowTab t={t} store={store} seams={seams} sessionId={sessionId} gatewaySettings={gatewaySettings} />
       case 'dictionary':
         return (
           <div className="dshgb-page-card dshgb-page-card-dictionary">
@@ -795,6 +817,7 @@ export function GlassboxPage({
       case 'settings':
         return (
           <SettingsSection
+            part="general"
             t={t} store={store} records={records} update={update}
             gateway={gatewaySettings}
             clearGatewayRecords={clearGatewayRecords}

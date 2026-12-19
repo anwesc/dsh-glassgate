@@ -36,6 +36,8 @@ export interface SelectProps<T extends string> {
   readonly options: ReadonlyArray<SelectOption<T>>
   onChange(value: T): void
   readonly className?: string | undefined
+  /** A disabled trigger keeps its value visible but cannot open the list. */
+  readonly disabled?: boolean | undefined
   /**
    * Open upward whenever there is room, regardless of how much sits below.
    * A select at the foot of a small card uses this so the list stays over the
@@ -52,7 +54,7 @@ interface Placement {
   readonly above: boolean
 }
 
-export function Select<T extends string>({ label, value, options, onChange, className, preferAbove = false }: SelectProps<T>): JSX.Element {
+export function Select<T extends string>({ label, value, options, onChange, className, preferAbove = false, disabled = false }: SelectProps<T>): JSX.Element {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(() => Math.max(0, options.findIndex((option) => option.value === value)))
   const [placement, setPlacement] = useState<Placement>({ top: 0, left: 0, width: 0, above: false })
@@ -134,6 +136,7 @@ export function Select<T extends string>({ label, value, options, onChange, clas
   }
 
   const onTriggerKey = (event: React.KeyboardEvent<HTMLButtonElement>): void => {
+    if (disabled) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
       openList()
@@ -175,7 +178,8 @@ export function Select<T extends string>({ label, value, options, onChange, clas
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        onClick={() => { if (open) setOpen(false); else openList() }}
+        disabled={disabled}
+        onClick={() => { if (disabled) return; if (open) setOpen(false); else openList() }}
         onKeyDown={onTriggerKey}
       >
         <span className="dshgb-select-value">{current?.label ?? ''}</span>

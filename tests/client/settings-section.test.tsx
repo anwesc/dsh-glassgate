@@ -45,6 +45,9 @@ it('stores style, numbering, high-entropy and record mode choices', () => {
   fireEvent.click(screen.getByRole('option', { name: 'settings.highEntropyCheck' }))
   expect(store.get().highEntropy).toBe('check')
 
+  // The record controls live under the records tab now.
+  cleanup()
+  render(<SettingsSection part="records" t={t} store={store} />)
   fireEvent.click(screen.getByLabelText('settings.records'))
   fireEvent.click(screen.getByRole('option', { name: 'settings.recordsSession' }))
   expect(store.get().records).toBe('session')
@@ -59,7 +62,7 @@ it('clears records only on the second click and reports the count', () => {
   const records = { ...base, clear, count: () => base.list(session).length }
   const store = createSettingsStore(null)
 
-  render(<SettingsSection t={t} store={store} records={records} />)
+  render(<SettingsSection part="records" t={t} store={store} records={records} />)
 
   fireEvent.click(screen.getByLabelText('settings.clearRecords'))
   expect(clear).not.toHaveBeenCalled()
@@ -76,7 +79,7 @@ it('clears the gateway records on the same confirmed action and reports a failur
   const store = createSettingsStore(null)
   const gatewayClear = vi.fn(async () => false)
 
-  render(<SettingsSection t={t} store={store} records={base} clearGatewayRecords={gatewayClear} />)
+  render(<SettingsSection part="records" t={t} store={store} records={base} clearGatewayRecords={gatewayClear} />)
 
   fireEvent.click(screen.getByLabelText('settings.clearRecords'))
   expect(gatewayClear).not.toHaveBeenCalled()
@@ -102,7 +105,7 @@ it('exposes translated accessible names', () => {
 })
 
 it('disables the clear button when no records store is provided', () => {
-  render(<SettingsSection t={t} store={createSettingsStore(null)} />)
+  render(<SettingsSection part="records" t={t} store={createSettingsStore(null)} />)
   const button = screen.getByLabelText('settings.clearRecords') as HTMLButtonElement
   expect(button.disabled).toBe(true)
 })

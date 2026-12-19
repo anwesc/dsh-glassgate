@@ -68,7 +68,7 @@ export const FIELDS: readonly FieldSpec[] = [
   // One-way masking for a store: removing a host sends its content as it is from then on,
   // and personal data going to the store unmasked is the risky direction of its switch (docs/adr/0042)
   { key: 'egressHosts', group: 'view', kind: 'list', default: [], anyCase: true, risk: 'send', risky: 'remove' },
-  { key: 'egressPersonal', group: 'view', kind: 'switch', default: false, risk: 'send' },
+  { key: 'egressPersonal', group: 'view', kind: 'switch', default: true, risk: 'send' },
   // `pass` is the direction that sends a body this gateway could not mask, so it
   // is the one that asks first (docs/adr/0042)
   { key: 'egressNonJson', group: 'view', kind: 'choice', choices: ['block', 'pass'], default: 'block', risk: 'send', risky: 'pass' },

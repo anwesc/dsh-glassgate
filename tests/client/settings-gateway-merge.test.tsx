@@ -38,25 +38,46 @@ function formWith(value: Record<string, unknown>): { form: RowForm; writes: Fiel
 it('draws the gateway fields in the merged cards instead of a second embedded form', () => {
   const store = createSettingsStore(null)
   const { form } = formWith({ enabled: true, record: true })
-  render(<SettingsSection t={t} store={store} gateway={{ ctx: fakeCtx(), t: gwT, form }} />)
+  const gateway = { ctx: fakeCtx(), t: gwT, form }
+  render(<SettingsSection t={t} store={store} gateway={gateway} />)
 
-  // every gateway field except `record` (offered by the shared record selector) has one row
+  // general tab: the protection fields; record and flow fields now live under their tabs
   for (const key of [
-    'enabled', 'shape', 'maskKeys', 'restoreLog', 'toolGuard', 'keepDays', 'recordContext',
-    'vendorView', 'egressHosts', 'egressPersonal', 'egressNonJson', 'intercept',
+    'enabled', 'shape', 'maskKeys', 'restoreLog', 'toolGuard', 'intercept',
     'excludeProviders', 'showPanel',
   ]) {
     expect(screen.getByText(`cfg.f.${key}`)).toBeTruthy()
   }
+  for (const key of ['keepDays', 'recordContext', 'vendorView', 'egressHosts', 'egressPersonal', 'egressNonJson']) {
+    expect(screen.queryByText(`cfg.f.${key}`)).toBeNull()
+  }
   expect(screen.queryByText('cfg.title')).toBeNull()
   // the gateway's own master switch sits beside glassbox's and is not the same control
   expect(screen.getAllByText('cfg.f.enabled')).toHaveLength(1)
+  cleanup()
+
+  render(<SettingsSection part="records" t={t} store={store} gateway={gateway} />)
+  for (const key of ['keepDays', 'recordContext', 'vendorView']) expect(screen.getByText(`cfg.f.${key}`)).toBeTruthy()
+  expect(screen.getByLabelText('settings.records')).toBeTruthy()
+  // the merged record selector replaces the gateway's own `record` switch
+  expect(screen.queryByText('cfg.f.record')).toBeNull()
+  cleanup()
+
+  render(<SettingsSection part="flow" t={t} store={store} gateway={gateway} />)
+  for (const key of ['egressHosts', 'egressPersonal', 'egressNonJson']) expect(screen.getByText(`cfg.f.${key}`)).toBeTruthy()
+  expect(screen.getByLabelText('settings.hostObserve')).toBeTruthy()
+  cleanup()
+
+  // the observation switch belongs to the flow tab even without the gateway
+  render(<SettingsSection part="flow" t={t} store={store} />)
+  expect(screen.getByLabelText('settings.hostObserve')).toBeTruthy()
+  expect(screen.queryByText('cfg.f.egressHosts')).toBeNull()
 })
 
 it('writes the gateway record switch together with the shared three-way record mode', async () => {
   const store = createSettingsStore(null)
   const { form, writes } = formWith({ enabled: true, record: true })
-  render(<SettingsSection t={t} store={store} gateway={{ ctx: fakeCtx(), t: gwT, form }} />)
+  render(<SettingsSection part="records" t={t} store={store} gateway={{ ctx: fakeCtx(), t: gwT, form }} />)
 
   fireEvent.click(screen.getByLabelText('settings.records'))
   fireEvent.click(screen.getByRole('option', { name: 'settings.recordsSession' }))
@@ -74,7 +95,7 @@ it('writes the gateway record switch together with the shared three-way record m
 it('leaves both layers alone when the gateway confirmation is cancelled', async () => {
   const store = createSettingsStore(null)
   const { form, writes } = formWith({ enabled: true, record: true })
-  render(<SettingsSection t={t} store={store} gateway={{ ctx: fakeCtx(), t: gwT, form }} />)
+  render(<SettingsSection part="records" t={t} store={store} gateway={{ ctx: fakeCtx(), t: gwT, form }} />)
 
   fireEvent.click(screen.getByLabelText('settings.records'))
   fireEvent.click(screen.getByRole('option', { name: 'settings.recordsSession' }))
@@ -88,7 +109,7 @@ it('leaves both layers alone when the gateway confirmation is cancelled', async 
 it('shows the more conservative record mode and notes a hand-edited mismatch', () => {
   const store = createSettingsStore(null)
   const { form } = formWith({ enabled: true, record: false })
-  render(<SettingsSection t={t} store={store} gateway={{ ctx: fakeCtx(), t: gwT, form }} />)
+  render(<SettingsSection part="records" t={t} store={store} gateway={{ ctx: fakeCtx(), t: gwT, form }} />)
 
   // composer says persist, gateway says no disk record: the page shows session and says why
   expect(screen.getByText('settings.recordsMismatch')).toBeTruthy()
