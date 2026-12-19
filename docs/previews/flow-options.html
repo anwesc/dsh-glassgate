@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>隐私数据流 · UI 方案预览</title>
+<style>
+  :root {
+    --ink: #17181c;
+    --muted: #8b93a1;
+    --line: rgba(23, 24, 28, .10);
+    --accent: #4f46e5;
+    --hover: rgba(23, 24, 28, .055);
+    --surface: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #eef0f4;
+    color: var(--ink);
+    font: 13px/1.45 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 30px 20px 70px; }
+  .dochead h1 { margin: 0 0 4px; font-size: 21px; letter-spacing: -.01em; }
+  .dochead p { margin: 0; color: #6b7280; font-size: 12.5px; }
+  .opt { margin-top: 34px; }
+  .opthead { display: flex; align-items: center; gap: 9px; margin: 0 0 4px; }
+  .opthead h2 { margin: 0; font-size: 16px; letter-spacing: -.01em; }
+  .opthead .rec {
+    font-size: 11px; font-weight: 700; color: #fff; background: var(--accent);
+    padding: 2px 8px; border-radius: 999px;
+  }
+  .optdesc { margin: 0 0 10px; color: #4b5563; font-size: 12.5px; max-width: 860px; }
+
+  .frame {
+    border: 1px solid var(--line); border-radius: 16px; background: #fbfcfe;
+    padding: 20px 24px 24px; box-shadow: 0 10px 28px rgba(15, 23, 42, .07);
+  }
+  .ph { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  .ph h3 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+  .ph p { margin: 3px 0 0; color: var(--muted); font-size: 11.5px; }
+  .phact { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: #5b6473; flex: none; padding-top: 2px; }
+  .sw { width: 26px; height: 15px; border-radius: 999px; background: var(--accent); position: relative; display: inline-block; }
+  .sw::after { content: ""; position: absolute; right: 2px; top: 2px; width: 11px; height: 11px; border-radius: 50%; background: #fff; }
+  .btn { height: 26px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font: inherit; color: #3b4250; }
+
+  /* Summary */
+  .sumcard {
+    margin-top: 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff;
+    padding: 14px 16px 12px;
+  }
+  .sumline { display: flex; align-items: center; gap: 14px; }
+  .bignum {
+    flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px;
+    background: color-mix(in oklch, var(--accent) 10%, #fff); color: var(--accent);
+    font-size: 25px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+  }
+  .sumtitle { font-size: 13.5px; font-weight: 600; }
+  .sumsub { margin-top: 2px; font-size: 11px; color: var(--muted); }
+  .filterrow { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line); }
+  .filterlabel { font-size: 11px; color: var(--muted); margin-right: 3px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
+    border-radius: 999px; border: 1px solid var(--line); background: #fff;
+    font-size: 11.5px; color: #3b4250; font-variant-numeric: tabular-nums;
+  }
+  .chip.on { border-color: rgba(79, 70, 229, .5); background: rgba(79, 70, 229, .09); color: #3a32c0; font-weight: 650; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex: none; }
+
+  /* Turn cards */
+  .turnbar { display: flex; justify-content: space-between; align-items: center; margin: 14px 2px 7px; font-size: 11px; color: var(--muted); }
+  .turnbar .link { color: var(--accent); }
+  .turn { border: 1px solid var(--line); border-radius: 12px; background: #fff; overflow: hidden; }
+  .turn + .turn { margin-top: 7px; }
+  .turn.open { box-shadow: 0 2px 10px rgba(15, 23, 42, .05); }
+  .turnhead { display: flex; align-items: center; gap: 10px; padding: 11px 14px; }
+  .turn.open .turnhead { border-bottom: 1px solid var(--line); background: #fcfcff; }
+  .tname { font-size: 12.5px; font-weight: 650; flex: none; }
+  .trange { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+  .tcats { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; }
+  .tchip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border-radius: 999px;
+    background: color-mix(in oklch, var(--accent) 8%, transparent); color: #33383f;
+    font-size: 10.5px; font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .tmeta { margin-left: auto; flex: none; font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+  .chev { flex: none; color: var(--muted); font-size: 10px; }
+
+  .steps { list-style: none; margin: 0; padding: 3px 0 8px; }
+  .steprow { display: flex; align-items: center; gap: 9px; padding: 7px 14px 7px 24px; position: relative; }
+  .steprow:hover { background: var(--hover); }
+  .glyph { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; }
+  .glyph svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .time { flex: none; width: 52px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .what { flex: 1 1 120px; min-width: 0; font-size: 12px; color: #2c313a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .what b { font-weight: 600; }
+  .what .tool { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; padding: 1px 5px; border-radius: 5px; background: #f1f2f5; }
+  .hits { flex: none; font-size: 11px; color: #4b5563; font-variant-numeric: tabular-nums; }
+  .hits.zero { color: var(--muted); }
+  .hits.hot { color: #3a32c0; font-weight: 650; }
+  .chev.small { width: 12px; text-align: center; }
+
+  .detail { margin: 0 14px 8px 50px; padding: 10px 12px; border-radius: 10px; background: #f8f9fc; border: 1px solid var(--line); }
+  .dprops { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 10.5px; color: #5b6473; }
+  .dprops .k { color: var(--muted); margin-right: 4px; }
+  .bars { margin-top: 9px; display: grid; gap: 6px; max-width: 380px; }
+  .barrow { display: grid; grid-template-columns: 78px 1fr 22px; align-items: center; gap: 8px; font-size: 11px; }
+  .bname { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: #33383f; }
+  .track { height: 6px; border-radius: 999px; background: #e8eaf0; overflow: hidden; }
+  .fill { display: block; height: 100%; border-radius: 999px; }
+  .val { text-align: right; color: #5b6473; font-variant-numeric: tabular-nums; }
+  .dnote { margin: 9px 0 0; color: var(--muted); font-size: 10.5px; }
+
+  /* Option B */
+  .tabs { display: inline-flex; gap: 3px; padding: 3px; border-radius: 10px; background: #eef0f5; flex: none; }
+  .tab { padding: 4px 12px; font-size: 11.5px; border-radius: 8px; color: #5b6473; }
+  .tab.on { background: #fff; color: #2b2f38; font-weight: 650; box-shadow: 0 1px 2px rgba(15, 23, 42, .08); }
+  .catlead { margin: 14px 2px 9px; font-size: 11.5px; color: var(--muted); }
+  .catblock { border: 1px solid var(--line); border-radius: 12px; background: #fff; overflow: hidden; }
+  .catblock + .catblock { margin-top: 7px; }
+  .cathead { display: flex; align-items: center; gap: 9px; padding: 12px 14px; }
+  .catblock.open .cathead { border-bottom: 1px solid var(--line); background: #fcfcff; }
+  .catdot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .catname { font-size: 13px; font-weight: 650; }
+  .catcount { font-size: 11px; color: var(--muted); }
+  .catblock .chev { margin-left: auto; }
+  .catlist { list-style: none; margin: 0; padding: 4px 0 6px; }
+  .catrow { display: flex; align-items: center; gap: 10px; padding: 7px 14px 7px 33px; font-size: 11.5px; }
+  .catrow .ct { width: 52px; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .catrow .ck { flex: 1 1 auto; color: #2c313a; }
+  .catrow .ck .tool { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; padding: 1px 5px; border-radius: 5px; background: #f1f2f5; }
+  .catrow .cn { color: var(--muted); font-size: 10.5px; }
+  .catrow .ci { width: 42px; text-align: right; color: #4b5563; font-variant-numeric: tabular-nums; }
+
+  /* Option C */
+  .ms { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 14px; margin-top: 16px; align-items: start; }
+  .mslist { border: 1px solid var(--line); border-radius: 12px; background: #fff; overflow: hidden; }
+  .msg { display: flex; align-items: center; gap: 8px; padding: 7px 12px; background: #f7f8fb; border-bottom: 1px solid var(--line); font-size: 10.5px; color: var(--muted); }
+  .msg b { color: #33383f; font-size: 11px; font-weight: 650; }
+  .msg .mright { margin-left: auto; }
+  .msrow { display: flex; align-items: center; gap: 8px; padding: 7px 12px; font-size: 11.5px; border-bottom: 1px solid rgba(23, 24, 28, .05); }
+  .msrow:last-child { border-bottom: 0; }
+  .msrow.sel { background: rgba(79, 70, 229, .07); box-shadow: inset 2px 0 0 var(--accent); }
+  .msrow .time { width: 50px; }
+  .msrow .what { font-size: 11.5px; }
+  .msmore { padding: 9px 12px; font-size: 11px; color: var(--muted); text-align: center; border-top: 1px solid var(--line); background: #fcfcfd; }
+  .msdetail { border: 1px solid var(--line); border-radius: 12px; background: #fff; padding: 14px; position: relative; }
+  .msdetail .dl { font-size: 10px; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
+  .msdetail h4 { margin: 5px 0 3px; font-size: 13.5px; }
+  .msdetail .dmeta { font-size: 10.5px; color: var(--muted); }
+  .msdetail .divider { height: 1px; background: var(--line); margin: 10px 0; }
+  .msdetail .bars { max-width: none; }
+  .msdetail .bname { width: 70px; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 12px; font-size: 10.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="dochead">
+    <h1>隐私数据流 · 界面方案预览</h1>
+    <p>dsh-glassgate · 静态示意图，数据为虚构样例 · 颜色 / 字号沿用插件现有设计变量</p>
+  </div>
+
+  <!-- ============================== 方案 A ============================== -->
+  <section class="opt">
+    <div class="opthead"><span class="rec">推荐</span><h2>方案 A · 摘要 + 可折叠轮次</h2></div>
+    <p class="optdesc">顶部先给结论，再按类别筛选；每一轮是一张可折叠的卡片，默认只展开最新一轮；点开某一步才显示明细。列表平时只有几行，不再一屏五十步。</p>
+    <div class="frame">
+      <div class="ph">
+        <div>
+          <h3>隐私数据流</h3>
+          <p>每次发送前，脱敏层在你和模型之间看见的敏感信息。</p>
+        </div>
+        <div class="phact"><span class="sw"></span><span>自动刷新</span><button class="btn">刷新</button></div>
+      </div>
+
+      <div class="sumcard">
+        <div class="sumline">
+          <div class="bignum">13</div>
+          <div>
+            <div class="sumtitle">项敏感信息，出现在 10 个环节里</div>
+            <div class="sumsub">本次会话共 23 个环节。这里只记录数量，不保存原文。</div>
+          </div>
+        </div>
+        <div class="filterrow">
+          <span class="filterlabel">按类别筛选</span>
+          <span class="chip on">全部 13</span>
+          <span class="chip"><i class="dot" style="background:#4f46e5"></i>手机号 6</span>
+          <span class="chip"><i class="dot" style="background:#0ea5e9"></i>邮箱 4</span>
+          <span class="chip"><i class="dot" style="background:#d1445f"></i>API Key 2</span>
+          <span class="chip"><i class="dot" style="background:#d97706"></i>身份证 1</span>
+        </div>
+      </div>
+
+      <div class="turnbar"><span>共 5 轮 · 最新一轮已展开</span><span class="link">全部展开</span></div>
+
+      <div class="turn open">
+        <div class="turnhead">
+          <span class="tname">第 5 轮</span>
+          <span class="trange">12:14 – 12:15</span>
+          <span class="tcats">
+            <span class="tchip"><i class="dot" style="background:#4f46e5"></i>手机号 ×3</span>
+            <span class="tchip"><i class="dot" style="background:#0ea5e9"></i>邮箱 ×2</span>
+          </span>
+          <span class="tmeta">5 步 · 命中 5 项</span>
+          <span class="chev">▴</span>
+        </div>
+        <ol class="steps">
+          <li class="step">
+            <div class="steprow">
+              <span class="glyph" style="color:#4f46e5;background:#eef0fe"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-7 9a7 7 0 0114 0"/></svg></span>
+              <span class="time">12:14:02</span>
+              <span class="what"><b>你发出的消息</b></span>
+              <span class="hits hot">1 项</span>
+              <span class="chev small">▾</span>
+            </div>
+          </li>
+          <li class="step">
+            <div class="steprow">
+              <span class="glyph" style="color:#b45309;background:#fef3c7"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.8-3.8a6 6 0 01-7.9 7.9l-6.4 6.4a2 2 0 01-2.8-2.8l6.4-6.4a6 6 0 017.9-7.9l-3.8 3.8z"/></svg></span>
+              <span class="time">12:14:05</span>
+              <span class="what"><b>调用工具</b> <span class="tool">browser</span></span>
+              <span class="hits hot">3 项</span>
+              <span class="chev small">▴</span>
+            </div>
+            <div class="detail">
+              <div class="dprops">
+                <span><span class="k">时间</span>12:14:05</span>
+                <span><span class="k">轮次</span>第 5 轮</span>
+                <span><span class="k">状态</span>正常</span>
+              </div>
+              <div class="bars">
+                <div class="barrow">
+                  <span class="bname"><i class="dot" style="background:#4f46e5"></i>手机号</span>
+                  <span class="track"><span class="fill" style="width:100%;background:#4f46e5"></span></span>
+                  <span class="val">2</span>
+                </div>
+                <div class="barrow">
+                  <span class="bname"><i class="dot" style="background:#0ea5e9"></i>邮箱</span>
+                  <span class="track"><span class="fill" style="width:50%;background:#0ea5e9"></span></span>
+                  <span class="val">1</span>
+                </div>
+              </div>
+              <p class="dnote">这一步的文本送出前已按你的设置脱敏。这里只记录各类别的数量，不保存原文。</p>
+            </div>
+          </li>
+          <li class="step">
+            <div class="steprow">
+              <span class="glyph" style="color:#92400e;background:#fef3c7"><svg viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg></span>
+              <span class="time">12:14:07</span>
+              <span class="what"><b>工具返回结果</b> <span class="tool">browser</span></span>
+              <span class="hits zero">—</span>
+            </div>
+          </li>
+          <li class="step">
+            <div class="steprow">
+              <span class="glyph" style="color:#475569;background:#f1f5f9"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
+              <span class="time">12:14:09</span>
+              <span class="what"><b>上下文送入模型</b></span>
+              <span class="hits zero">—</span>
+            </div>
+          </li>
+          <li class="step">
+            <div class="steprow">
+              <span class="glyph" style="color:#0369a1;background:#e0f2fe"><svg viewBox="0 0 24 24"><path d="M8 10h8M8 14h5m7-2a9 9 0 11-3.6-7.2L21 4v9a9 9 0 01-9 9z"/></svg></span>
+              <span class="time">12:14:11</span>
+              <span class="what"><b>助手回复</b></span>
+              <span class="hits hot">1 项</span>
+              <span class="chev small">▾</span>
+            </div>
+          </li>
+        </ol>
+      </div>
+
+      <div class="turn">
+        <div class="turnhead">
+          <span class="tname">第 4 轮</span><span class="trange">12:09 – 12:11</span>
+          <span class="tcats">
+            <span class="tchip"><i class="dot" style="background:#4f46e5"></i>手机号 ×1</span>
+            <span class="tchip"><i class="dot" style="background:#d1445f"></i>API Key ×1</span>
+          </span>
+          <span class="tmeta">4 步 · 命中 2 项</span><span class="chev">▾</span>
+        </div>
+      </div>
+      <div class="turn">
+        <div class="turnhead">
+          <span class="tname">第 3 轮</span><span class="trange">12:04 – 12:06</span>
+          <span class="tcats">
+            <span class="tchip"><i class="dot" style="background:#4f46e5"></i>手机号 ×2</span>
+            <span class="tchip"><i class="dot" style="background:#0ea5e9"></i>邮箱 ×1</span>
+          </span>
+          <span class="tmeta">5 步 · 命中 3 项</span><span class="chev">▾</span>
+        </div>
+      </div>
+      <div class="turn">
+        <div class="turnhead">
+          <span class="tname">第 2 轮</span><span class="trange">12:01 – 12:02</span>
+          <span class="tcats">
+            <span class="tchip"><i class="dot" style="background:#d97706"></i>身份证 ×1</span>
+            <span class="tchip"><i class="dot" style="background:#0ea5e9"></i>邮箱 ×1</span>
+          </span>
+          <span class="tmeta">4 步 · 命中 2 项</span><span class="chev">▾</span>
+        </div>
+      </div>
+      <div class="turn">
+        <div class="turnhead">
+          <span class="tname">第 1 轮</span><span class="trange">11:58 – 12:00</span>
+          <span class="tcats">
+            <span class="tchip"><i class="dot" style="background:#d1445f"></i>API Key ×1</span>
+          </span>
+          <span class="tmeta">5 步 · 命中 1 项</span><span class="chev">▾</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== 方案 B ============================== -->
+  <section class="opt">
+    <div class="opthead"><h2>方案 B · 按类别看（隐私报告）</h2></div>
+    <p class="optdesc">换一个提问方式：不按时间，而是先列出“出现过哪几类敏感信息、各多少项”，点开某一类再看它经过了哪几步。适合只想确认“手机号有没有被发出去”。</p>
+    <div class="frame">
+      <div class="ph">
+        <div>
+          <h3>隐私数据流</h3>
+          <p>按类别查看：这类敏感信息，流过了哪些环节。</p>
+        </div>
+        <div class="tabs"><span class="tab">按时间</span><span class="tab on">按类别</span></div>
+      </div>
+      <div class="catlead">本次会话共 23 个环节，有 10 个检测到敏感信息，合计 13 项。</div>
+
+      <div class="catblock open">
+        <div class="cathead">
+          <i class="catdot" style="background:#4f46e5"></i><span class="catname">手机号</span>
+          <span class="catcount">6 项 · 4 个环节</span><span class="chev">▴</span>
+        </div>
+        <ul class="catlist">
+          <li class="catrow"><span class="ct">12:14:05</span><span class="ck">调用工具 <span class="tool">browser</span></span><span class="cn">第 5 轮</span><span class="ci">2 项</span></li>
+          <li class="catrow"><span class="ct">12:14:02</span><span class="ck">你发出的消息</span><span class="cn">第 5 轮</span><span class="ci">1 项</span></li>
+          <li class="catrow"><span class="ct">12:09:30</span><span class="ck">你发出的消息</span><span class="cn">第 4 轮</span><span class="ci">1 项</span></li>
+          <li class="catrow"><span class="ct">12:04:10</span><span class="ck">你发出的消息</span><span class="cn">第 3 轮</span><span class="ci">2 项</span></li>
+        </ul>
+      </div>
+      <div class="catblock">
+        <div class="cathead"><i class="catdot" style="background:#0ea5e9"></i><span class="catname">邮箱</span><span class="catcount">4 项 · 3 个环节</span><span class="chev">▾</span></div>
+      </div>
+      <div class="catblock">
+        <div class="cathead"><i class="catdot" style="background:#d1445f"></i><span class="catname">API Key</span><span class="catcount">2 项 · 2 个环节</span><span class="chev">▾</span></div>
+      </div>
+      <div class="catblock">
+        <div class="cathead"><i class="catdot" style="background:#d97706"></i><span class="catname">身份证</span><span class="catcount">1 项 · 1 个环节</span><span class="chev">▾</span></div>
+      </div>
+
+      <div class="legend"><span>按时间：一轮一轮看发生了什么</span><span>按类别：先看哪类信息最多，再看它在哪</span></div>
+    </div>
+  </section>
+
+  <!-- ============================== 方案 C ============================== -->
+  <section class="opt">
+    <div class="opthead"><h2>方案 C · 主从分栏（DevTools 风格）</h2></div>
+    <p class="optdesc">左边紧凑列表，右边固定显示当前选中步骤的详情；点哪条看哪条，详情不挤在行内。适合桌面宽屏，窄屏要改成底部抽屉。</p>
+    <div class="frame">
+      <div class="ph">
+        <div>
+          <h3>隐私数据流</h3>
+          <p>左侧选一步，右侧看这一步检测到哪些敏感信息。</p>
+        </div>
+        <div class="phact"><span class="sw"></span><span>自动刷新</span><button class="btn">刷新</button></div>
+      </div>
+      <div class="ms">
+        <div class="mslist">
+          <div class="msg"><b>第 5 轮</b><span>12:14 – 12:15</span><span class="mright">5 步 · 命中 5 项</span></div>
+          <div class="msrow">
+            <span class="glyph" style="color:#4f46e5;background:#eef0fe"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-7 9a7 7 0 0114 0"/></svg></span>
+            <span class="time">12:14:02</span><span class="what">你发出的消息</span><span class="hits hot">1 项</span>
+          </div>
+          <div class="msrow sel">
+            <span class="glyph" style="color:#b45309;background:#fef3c7"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.8-3.8a6 6 0 01-7.9 7.9l-6.4 6.4a2 2 0 01-2.8-2.8l6.4-6.4a6 6 0 017.9-7.9l-3.8 3.8z"/></svg></span>
+            <span class="time">12:14:05</span><span class="what">调用工具 <span class="tool">browser</span></span><span class="hits hot">3 项</span>
+          </div>
+          <div class="msrow">
+            <span class="glyph" style="color:#92400e;background:#fef3c7"><svg viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg></span>
+            <span class="time">12:14:07</span><span class="what">工具返回结果 <span class="tool">browser</span></span><span class="hits zero">—</span>
+          </div>
+          <div class="msrow">
+            <span class="glyph" style="color:#475569;background:#f1f5f9"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
+            <span class="time">12:14:09</span><span class="what">上下文送入模型</span><span class="hits zero">—</span>
+          </div>
+          <div class="msrow">
+            <span class="glyph" style="color:#0369a1;background:#e0f2fe"><svg viewBox="0 0 24 24"><path d="M8 10h8M8 14h5m7-2a9 9 0 11-3.6-7.2L21 4v9a9 9 0 01-9 9z"/></svg></span>
+            <span class="time">12:14:11</span><span class="what">助手回复</span><span class="hits hot">1 项</span>
+          </div>
+          <div class="msg"><b>第 4 轮</b><span>12:09 – 12:11</span><span class="mright">4 步 · 命中 2 项</span></div>
+          <div class="msrow">
+            <span class="glyph" style="color:#4f46e5;background:#eef0fe"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-7 9a7 7 0 0114 0"/></svg></span>
+            <span class="time">12:09:30</span><span class="what">你发出的消息</span><span class="hits hot">1 项</span>
+          </div>
+          <div class="msmore">还有 3 轮 · 滚动查看</div>
+        </div>
+        <aside class="msdetail">
+          <div class="dl">步骤详情</div>
+          <h4>调用工具 · browser</h4>
+          <div class="dmeta">第 5 轮 · 12:14:05 · 状态正常</div>
+          <div class="divider"></div>
+          <div class="bars">
+            <div class="barrow">
+              <span class="bname"><i class="dot" style="background:#4f46e5"></i>手机号</span>
+              <span class="track"><span class="fill" style="width:100%;background:#4f46e5"></span></span>
+              <span class="val">2</span>
+            </div>
+            <div class="barrow">
+              <span class="bname"><i class="dot" style="background:#0ea5e9"></i>邮箱</span>
+              <span class="track"><span class="fill" style="width:50%;background:#0ea5e9"></span></span>
+              <span class="val">1</span>
+            </div>
+          </div>
+          <div class="divider"></div>
+          <p class="dnote">这一步的文本送出前已按你的设置脱敏。这里只记录各类别的数量，不保存原文。</p>
+        </aside>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>
