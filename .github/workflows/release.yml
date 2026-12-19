@@ -1,8 +1,16 @@
 name: Release
 
+# 发布走 npm 的 Trusted Publishing（OIDC）：不使用 NPM_TOKEN，也不需要 OTP。
+# 前提是在 npmjs.com 的包设置里配了这个 workflow：
+#   Package → Settings → Trusted publishing → GitHub Actions
+#   organization/user = anwesc, repository = dsh-glassgate, workflow filename = release.yml
+#   并勾上 "Allow npm publish"（2026-09-03 之后创建的配置默认只允许 npm stage publish）
+# 发版：改 package.json 版本 + CHANGELOG，提交后打 annotated tag 并 push：
+#   git tag -a v1.0.1 -m "release v1.0.1" && git push origin v1.0.1
+
 on:
   push:
-    tags: ["v*.*.*"]
+    tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
       dry_run:
@@ -11,8 +19,8 @@ on:
         default: true
 
 permissions:
-  contents: write
-  id-token: write
+  id-token: write   # OIDC 换 npm 短期 publish 凭据
+  contents: write   # 用 tag 说明创建 GitHub Release
 
 concurrency:
   group: release-${{ github.ref }}
@@ -24,85 +32,54 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
           cache: npm
+
+      # Trusted publishing 需要 npm >= 11.5.1；显式升级，别赌 runner 自带的版本。
+      - name: npm >= 11.5.1
+        run: npm install -g npm@^11.6.2 && npm --version
+
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
 
-      - name: Check tag matches package version
+      # tag 与 package.json 版本不一致时直接失败，避免把 v1.0.2 发成 1.0.1。
+      - name: Version matches tag
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           set -euo pipefail
-          VERSION=$(node -p "require('./package.json').version")
-          TAG="${GITHUB_REF_NAME#v}"
-          if [ "$VERSION" != "$TAG" ]; then
-            echo "::error::tag v$TAG does not match package version $VERSION"
-            exit 1
-          fi
-          echo "tag v$TAG matches package version"
-
-      - name: Preflight npm token
-        shell: bash
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          set -uo pipefail
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            echo "::error::NPM_TOKEN secret is missing"
-            exit 1
-          fi
-          USER=$(npm whoami 2>&1) || true
-          echo "npm whoami: $USER"
-          if [ -z "$USER" ] || [ "${USER:0:3}" = "npm" ]; then
-            echo "::error::NPM_TOKEN is not valid. Use an npm automation token."
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(node -p "require('./package.json').version")"
+          if [ "$tag" != "$pkg" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match package.json version $pkg" >&2
             exit 1
           fi
 
-      - name: Check if this version is already staged or published
-        id: presence
+      # 重打 tag / 重跑流水线时幂等：该版本已经发过就跳过，不把构建标红。
+      - name: Already published?
+        id: published
         shell: bash
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -uo pipefail
-          VERSION=$(node -p "require('./package.json').version")
-          if npm view "dsh-glassgate@${VERSION}" version >/dev/null 2>&1; then
+          version="$(node -p "require('./package.json').version")"
+          if npm view "dsh-glassgate@$version" version >/dev/null 2>&1; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "already published: $VERSION"
-            exit 0
+            echo "dsh-glassgate@$version 已存在，跳过发布"
           fi
-          if npm stage list --json 2>/dev/null | grep -q "\"${VERSION}\""; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "already staged: $VERSION"
-            exit 0
-          fi
-          echo "skip=false" >> "$GITHUB_OUTPUT"
 
       - name: Publish
-        if: (github.event_name == 'push' || inputs.dry_run == false) && steps.presence.outputs.skip != 'true'
-        shell: bash
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          set -uo pipefail
-          # npm's Sigstore transparency log occasionally answers 500
-          # (TLOG_CREATE_ENTRY_ERROR); fall back to a plain publish so a
-          # registry outage does not block the release.
-          if npm publish --provenance --access public; then
-            exit 0
-          fi
-          echo "::warning::provenance publish failed; retrying without provenance"
-          npm publish --access public
+        if: (github.event_name == 'push' || inputs.dry_run == false) && steps.published.outputs.skip != 'true'
+        run: npm publish --access public
 
+      # 用 annotated tag 的说明当 Release 正文；轻量 tag 退回 commit message。
       - name: Create GitHub Release from tag notes
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
@@ -110,8 +87,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Read the annotated tag's message from the API: a locally fetched
-          # lightweight ref would resolve to the commit message instead.
           TAG_SHA=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${GITHUB_REF_NAME}" --jq '.object.sha')
           if ! gh api "repos/${GITHUB_REPOSITORY}/git/tags/${TAG_SHA}" --jq '.message' > release-notes.md 2>/dev/null; then
             git log -1 --pretty=%B > release-notes.md
