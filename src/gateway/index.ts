@@ -18,6 +18,7 @@ import { StepBook } from './steps.ts'
 import { isMaskedRequest, makeStreamListener, type StreamLlm, type WireChunk, type WireRequest } from './stream.ts'
 import { ViewStore } from './views.ts'
 import { loadKey } from './redact/key.ts'
+import { sideEnabled } from '../shared/categories.ts'
 
 /**
  * dsh-glassgate cordis plugin entry.
@@ -346,10 +347,10 @@ export function apply(ctx: PluginContext, config: PrivacyGatewayConfig = {}): vo
       return current().enabled
     },
     get secrets() {
-      return current().secrets
+      return sideEnabled(current().categories, 'secrets')
     },
     get personal() {
-      return current().personal
+      return sideEnabled(current().categories, 'personal')
     },
     get restoreLog() {
       return current().restoreLog
@@ -414,8 +415,8 @@ export function apply(ctx: PluginContext, config: PrivacyGatewayConfig = {}): vo
         return {
           active: owner() !== 'off',
           intercept: c.intercept,
-          secrets: c.secrets,
-          personal: c.personal,
+          secrets: sideEnabled(c.categories, 'secrets'),
+          personal: sideEnabled(c.categories, 'personal'),
           record: c.record,
           values: engine.values,
           ...(shownSession !== undefined ? { session: shownSession } : {}),

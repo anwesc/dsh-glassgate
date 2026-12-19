@@ -1,4 +1,5 @@
 import { viewsEnabled, type ResolvedConfig } from './config.ts'
+import { DEFAULT_CATEGORIES, egressCategories } from '../shared/categories.ts'
 import { valuesOf, whatOf, RecordStore, type DetectionActivity, type LoadedRecord, type MaskRecord } from './records.ts'
 import { ValueTable } from './redact/known.ts'
 import { Masker, PrivateArrayTypeError, type Hit, type MaskResult, type Place } from './redact/mask.ts'
@@ -235,12 +236,10 @@ export class PrivacyEngine implements RedactionEngine {
 
   #maskerFor(config: ResolvedConfig, audit = false): Masker {
     return new Masker(this.#key, this.#table, {
-      secrets: audit || config.secrets,
-      personal: audit || config.personal,
+      categories: audit ? { ...DEFAULT_CATEGORIES } : config.categories,
       protectEnvBlock: !audit && config.protectEnvBlock,
       protectTools: !audit && config.protectTools,
       words: config.words,
-      allow: audit ? [] : config.allow,
       cookies: { names: config.cookieNames, keep: audit ? [] : config.cookieKeep },
       actions: audit ? {} : notMasked(config.actions),
       shape: !audit && config.shape,
@@ -259,12 +258,11 @@ export class PrivacyEngine implements RedactionEngine {
    */
   #egressMaskerFor(config: ResolvedConfig): Masker {
     return new Masker(this.#key, this.#table, {
-      secrets: config.secrets,
-      personal: config.egressPersonal,
+      // personal data only leaves through an egress host when its own switch says so (ADR-0042)
+      categories: egressCategories(config.categories, config.egressPersonal),
       protectEnvBlock: false,
       protectTools: false,
       words: config.words,
-      allow: [],
       cookies: { names: config.cookieNames, keep: [] },
       actions: {},
       shape: false,
@@ -275,7 +273,8 @@ export class PrivacyEngine implements RedactionEngine {
   }
 
   #egressAuditMaskerFor(config: ResolvedConfig): Masker {
-    return this.#maskerFor({ ...config, personal: config.personal || config.egressPersonal }, true)
+    // audit masks everything: the egress switch does not weaken it
+    return this.#maskerFor(config, true)
   }
 
   /**

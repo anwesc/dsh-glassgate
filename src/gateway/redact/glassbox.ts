@@ -21,12 +21,13 @@
  * guesses. Each value maps to a gateway kind, so placeholders, records, the
  * store and the restorer treat it like any other masked value.
  *
- * Two gates apply, as they do in the composer: identity documents follow
- * `personal`, the other two categories follow `secrets`.
+ * The gate is the one shared 13-category grid: the three glassbox-only
+ * categories run when their own category is on.
  */
 import { scanDraft } from '../../client/detector/engine.ts'
 import type { Category } from '../../client/detector/types.ts'
 import type { Found } from './ids.ts'
+import type { PrivacyCategory } from '../../shared/categories.ts'
 
 /** The gateway kind a glassbox category goes as. */
 export const GLASSBOX_KIND: Readonly<Record<Category, string>> = {
@@ -49,15 +50,13 @@ export const GLASSBOX_KIND: Readonly<Record<Category, string>> = {
 export const GLASSBOX_ONLY: readonly Category[] = ['crypto', 'network', 'identity']
 
 /**
- * The spans glassbox finds in `s`, in `s`'s own coordinates, under the
- * masker's own switches. `personal` covers identity documents, `secrets`
- * covers wallet and network addresses.
+ * The spans glassbox finds in `s`, in `s`'s own coordinates. Only its own
+ * unique categories run here (the gateway's rules stay the authority for the
+ * rest), gated by the same unified category grid the masker uses.
  */
-export function glassboxSpans(s: string, gate: { secrets: boolean; personal?: boolean }): Found[] {
-  const personal = gate.personal === true
-  if (!gate.secrets && !personal) return []
+export function glassboxSpans(s: string, gate: Partial<Record<PrivacyCategory, boolean>>): Found[] {
   const categories = {} as Record<Category, boolean>
-  for (const c of GLASSBOX_ONLY) categories[c] = c === 'identity' ? personal : gate.secrets
+  for (const c of GLASSBOX_ONLY) categories[c] = gate[c] === true
   if (!glassboxEnabled(categories)) return []
   const hits = scanDraft(s, { categories, highEntropy: 'off' })
   return hits.map((hit) => ({ start: hit.start, end: hit.end, kind: GLASSBOX_KIND[hit.category], by: 'rule' as const }))

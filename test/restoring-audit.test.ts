@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 
-import { defaults, resolveConfig, type ToolGuard } from '../src/gateway/config.ts'
+import { defaults, resolveConfig, type ComposerConfig, type ToolGuard } from '../src/gateway/config.ts'
+import { categoriesFromSwitches } from '../src/shared/categories.ts'
 import { PrivacyEngine, RequestBlocked } from '../src/gateway/engine.ts'
 import { RecordStore } from '../src/gateway/records.ts'
 import { NAMESPACE, PrivacyGatewayService } from '../src/gateway/remote.ts'
@@ -79,12 +80,12 @@ for (const guard of ['warn', 'block'] as const) {
 
 test('model and all request metadata use a request-time audit projection, without changing model on the wire', async () => {
   const metadata = `prefix${KEY}suffix`
-  const config = resolveConfig({ ...defaults, allow: [metadata], restoreLog: true, toolGuard: 'warn' })
+  const config = resolveConfig({ ...defaults, restoreLog: true, toolGuard: 'warn' })
   const engine = new PrivacyEngine(randomBytes(32), config, { names: () => ({ title: metadata, workspace: metadata }) })
   const ex = engine.maskRequest(chat(KEY, metadata), { ...info, host: `${metadata}.invalid`, session: metadata })
   assert.ok(ex)
   assert.equal((JSON.parse(ex.text) as { model: string }).model, metadata)
-  engine.reconfigure(resolveConfig({ ...defaults, secrets: false, allow: [KEY, metadata] }))
+  engine.reconfigure(resolveConfig({ ...defaults, composer: { categories: categoriesFromSwitches(false, true) } as unknown as ComposerConfig }))
   ex.finish()
   const record = engine.records.recent()[0]
   assert.ok(record?.model && record.host && record.session && record.title && record.workspace)
@@ -95,7 +96,7 @@ test('model and all request metadata use a request-time audit projection, withou
 
 test('blocked request metadata has the same audit boundary even when a full metadata value is allowed', () => {
   const metadata = `prefix${KEY}suffix`
-  const engine = new PrivacyEngine(randomBytes(32), resolveConfig({ ...defaults, actions: { API_KEY: 'block' }, allow: [metadata] }))
+  const engine = new PrivacyEngine(randomBytes(32), resolveConfig({ ...defaults, actions: { API_KEY: 'block' } }))
   assert.throws(() => engine.maskRequest(chat(KEY, metadata), { ...info, host: `${metadata}.invalid`, session: metadata }), RequestBlocked)
   assert.equal(engine.records.recent()[0]?.blocked, true)
   assert.ok(!JSON.stringify(engine.records.recent()).includes(KEY))
@@ -157,7 +158,7 @@ for (const guard of ['warn', 'block'] as const) {
     test(`${guard} keeps earlier known values out of audit when this request has no hits${shape ? ' with shapes' : ''}`, async () => {
       const { engine, ex: first, p, warnings } = setup(guard, shape)
       first.finish()
-      engine.reconfigure(resolveConfig({ ...defaults, secrets: false, allow: [KEY], restoreLog: true, toolGuard: guard, shape }))
+      engine.reconfigure(resolveConfig({ ...defaults, composer: { categories: categoriesFromSwitches(false, true) } as unknown as ComposerConfig, restoreLog: true, toolGuard: guard, shape }))
       const ex = engine.maskRequest(chat('plain', `prefix${KEY}suffix`), { ...info, session: `session-${KEY}` })
       assert.ok(ex)
       const r = ex.streamRestorer()
@@ -308,7 +309,7 @@ for (const action of ['warn', 'block'] as const) {
       }
       assert.ok(p)
       assert.equal(engine.values, 0, 'audit-only memory is not the restoration table')
-      engine.reconfigure(resolveConfig({ ...defaults, words: [], allow: [word], restoreLog: true }))
+      engine.reconfigure(resolveConfig({ ...defaults, words: [], restoreLog: true }))
       const bareBody = chat(word)
       const bare = engine.maskRequest(bareBody, info)
       assert.ok(bare)
@@ -344,7 +345,7 @@ test('audit-only memory is bounded by maxValues and refreshes only actual reques
   engine.maskRequest(chat(words.slice(0, 100).join(' ')), info)?.finish()
   engine.maskRequest(chat(words[0]), info)?.finish()
   engine.maskRequest(chat(words[100]), info)?.finish()
-  engine.reconfigure(resolveConfig({ ...defaults, words: [], allow: words }))
+  engine.reconfigure(resolveConfig({ ...defaults, words: [] }))
   assert.equal(engine.values, 0)
   assert.equal(engine.auditText(`prefix${words[1]}suffix`), `prefix${words[1]}suffix`, 'the least recently hit value was evicted')
   for (const i of [0, 2, 99, 100]) assert.ok(!engine.auditText(`prefix${words[i]}suffix`)?.includes(words[i] as string), `value ${i} remains in the bounded audit memory`)
@@ -357,7 +358,7 @@ test('audit-memory eviction does not weaken an in-flight request snapshot', () =
   const model = words.join('|')
   const first = engine.maskRequest(chat(words.join(' '), model), info)
   assert.ok(first)
-  engine.reconfigure(resolveConfig({ ...defaults, words: [], allow: words }))
+  engine.reconfigure(resolveConfig({ ...defaults, words: [] }))
   assert.equal(engine.auditText(`prefix${words[0]}suffix`), `prefix${words[0]}suffix`, 'the bounded current memory has evicted the oldest value')
   first.finish()
   const recorded = JSON.stringify(engine.records.recent()[0])
@@ -388,7 +389,7 @@ test('audit-only literals written with noncanonical Unicode escapes are projecte
   const word = 'AuditPrivateName'
   const engine = new PrivacyEngine(randomBytes(32), resolveConfig({ ...defaults, words: [word], actions: { TERM: 'warn' } }))
   engine.maskRequest(chat(word), info)?.finish()
-  engine.reconfigure(resolveConfig({ ...defaults, words: [], allow: [word] }))
+  engine.reconfigure(resolveConfig({ ...defaults, words: [] }))
   for (const form of ['\\u0041' + word.slice(1), '\\u0041\\u0075' + word.slice(2)]) {
     for (const text of [form, jsonEscape(form)]) {
       const safe = engine.auditText(`prefix${text}suffix`)

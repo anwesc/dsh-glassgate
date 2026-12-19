@@ -6,6 +6,7 @@ import { addEntry, choiceValue, countValue, FIELDS, GROUPS, groupSummary, listVa
 import { en, zh } from '../src/gateway/client/locales.ts'
 import { toggleExcluded } from '../src/gateway/client/providerChoice.ts'
 import { WriteQueue, type QueueState } from '../src/gateway/client/writeQueue.ts'
+import { categoriesWith, PRIVACY_CATEGORIES } from '../src/shared/categories.ts'
 
 test('the page’s defaults are the host’s', () => {
   for (const f of FIELDS) assert.deepEqual(f.default, defaults[f.key], f.key)
@@ -21,12 +22,13 @@ test('every field the page edits is volatile, so the settings service lets it be
   }
 })
 
-test('the gateway rebuilds from every volatile field the page edits, the layer among them', () => {
+test('the gateway rebuilds from every volatile field the page edits, the shared categories among them', () => {
   const page: string[] = FIELDS.map((f) => f.key).filter((k) => k !== 'showPanel' && k !== 'excludeProviders')
-  // `words` is the old list: no longer on the page (the shared dictionary is
-  // in composer and reaches the gateway through `words`), but still live.
-  assert.deepEqual([...page].sort(), [...LIVE_FIELDS].filter((k) => k !== 'words').sort())
+  // `words` (the old list) and `categories` (the shared 13-category grid, which
+  // is edited in composer) are live but are not form fields of this page.
+  assert.deepEqual([...page].sort(), [...LIVE_FIELDS].filter((k) => k !== 'words' && k !== 'categories').sort())
   assert.ok(LIVE_FIELDS.includes('words'))
+  assert.ok(LIVE_FIELDS.includes('categories'))
 })
 
 test('every field, choice and group has its words in both languages', () => {
@@ -59,7 +61,7 @@ test('a list entry is trimmed, and a duplicate or an empty one is not added', ()
   assert.deepEqual(addEntry(['Acme'], '  Zeta ', false), ['Acme', 'Zeta'])
   assert.equal(addEntry(['Acme'], '   ', false), undefined)
   assert.equal(addEntry(['Acme'], 'Acme', false), undefined)
-  // words match as written; allow in any case
+  // words match as written; the caller can ask for any case
   assert.deepEqual(addEntry(['Acme'], 'acme', false), ['Acme', 'acme'])
   assert.equal(addEntry(['Acme'], 'ACME', true), undefined)
   assert.deepEqual(removeEntry(['a', 'b', 'c'], 'b'), ['a', 'c'])
@@ -99,16 +101,17 @@ test('a folded group says its state in words both languages have', () => {
 
 test('a folded group’s summary follows the settings, falling back to the defaults', () => {
   const keys = (g: Parameters<typeof groupSummary>[0], v: Record<string, unknown>) => groupSummary(g, v).map((p) => p.key)
-  assert.deepEqual(keys('mask', {}), ['cfg.s.intercept.dispatcher', 'cfg.s.secrets', 'cfg.s.toolGuard.off'])
+  const none = categoriesWith(false)
+  assert.deepEqual(keys('mask', {}), ['cfg.s.intercept.dispatcher', 'cfg.s.categories', 'cfg.s.toolGuard.off'])
   assert.deepEqual(groupSummary('mask', { enabled: false }), [{ key: 'cfg.s.maskOff', off: true }])
-  assert.deepEqual(keys('mask', { secrets: false }), ['cfg.s.intercept.dispatcher', 'cfg.s.maskKeysOnly', 'cfg.s.toolGuard.off'])
-  assert.deepEqual(keys('mask', { secrets: false, maskKeys: false }), ['cfg.s.intercept.dispatcher', 'cfg.s.maskNothing', 'cfg.s.toolGuard.off'])
-  assert.deepEqual(keys('mask', { personal: true, shape: true, toolGuard: 'warn', restoreLog: true }), ['cfg.s.intercept.dispatcher', 'cfg.s.secrets', 'cfg.s.personal', 'cfg.s.shape', 'cfg.s.toolGuard.warn', 'cfg.s.restoreLog'])
+  assert.deepEqual(keys('mask', { categories: none }), ['cfg.s.intercept.dispatcher', 'cfg.s.maskKeysOnly', 'cfg.s.toolGuard.off'])
+  assert.deepEqual(keys('mask', { categories: none, maskKeys: false }), ['cfg.s.intercept.dispatcher', 'cfg.s.maskNothing', 'cfg.s.toolGuard.off'])
+  assert.deepEqual(keys('mask', { shape: true, toolGuard: 'warn', restoreLog: true }), ['cfg.s.intercept.dispatcher', 'cfg.s.categories', 'cfg.s.shape', 'cfg.s.toolGuard.warn', 'cfg.s.restoreLog'])
+  // one category left on is named by its count, and the count follows the map
+  assert.equal(groupSummary('mask', { categories: { ...none, phone: true } })[1]?.params?.n, 1)
+  assert.equal(PRIVACY_CATEGORIES.length, 13)
   // the layer is said first, for under llm/stream two of the switches below do nothing
-  assert.deepEqual(keys('mask', { intercept: 'stream' }), ['cfg.s.intercept.stream', 'cfg.s.secrets', 'cfg.s.toolGuard.off'])
-  assert.deepEqual(groupSummary('lists', { allow: ['a', 'b'] }), [
-    { key: 'cfg.s.allow', params: { n: 2 } },
-  ])
+  assert.deepEqual(keys('mask', { intercept: 'stream' }), ['cfg.s.intercept.stream', 'cfg.s.categories', 'cfg.s.toolGuard.off'])
   assert.deepEqual(groupSummary('record', { keepDays: 7 }), [{ key: 'cfg.s.record', params: { n: 7 } }])
   assert.deepEqual(keys('record', { record: false, vendorView: true }), ['cfg.s.recordOff', 'cfg.s.vendorView'])
   assert.deepEqual(keys('view', {}), ['cfg.s.panelOff', 'cfg.s.providersAll', 'cfg.s.egressOff'])
@@ -140,11 +143,10 @@ const field = (k: FieldSpec['key']): FieldSpec => FIELDS.find((f) => f.key === k
 
 test('the changes that send content as it is or delete kept data are the ones confirmed', () => {
   const risky = FIELDS.filter((f) => f.risk).map((f) => `${f.key}:${f.risk}`)
-  assert.deepEqual(risky.sort(), ['allow:send', 'egressHosts:send', 'egressNonJson:send', 'egressPersonal:send', 'enabled:send', 'excludeProviders:send', 'keepDays:delete', 'maskKeys:send', 'personal:send', 'record:delete', 'restoreLog:log', 'secrets:send', 'vendorView:delete'])
+  assert.deepEqual(risky.sort(), ['egressHosts:send', 'egressNonJson:send', 'egressPersonal:send', 'enabled:send', 'excludeProviders:send', 'keepDays:delete', 'maskKeys:send', 'record:delete', 'restoreLog:log', 'vendorView:delete'])
   // a switch only when turned off, from its default too
   assert.deepEqual(riskOf(field('enabled'), undefined, false), { risk: 'send' })
   assert.equal(riskOf(field('enabled'), false, true), undefined)
-  assert.equal(riskOf(field('personal'), undefined, true), undefined)
   assert.deepEqual(riskOf(field('vendorView'), true, false), { risk: 'delete' })
   assert.equal(riskOf(field('shape'), true, false), undefined)
   // restoreLog costs when turned on: the real values go into the session log (docs/adr/0003)
@@ -153,8 +155,6 @@ test('the changes that send content as it is or delete kept data are the ones co
   assert.equal(riskOf(field('restoreLog'), undefined, false), undefined)
   assert.equal(riskOf(field('restoreLog'), true, false), undefined)
   // a list or the provider choice only when it gains an entry, compared in any case
-  assert.deepEqual(riskOf(field('allow'), ['a'], ['a', 'B']), { risk: 'send', added: ['B'] })
-  assert.equal(riskOf(field('allow'), ['a', 'b'], ['a']), undefined)
   // an egress host taken out sends its content as it is from then on (docs/adr/0042)
   assert.deepEqual(riskOf(field('egressHosts'), ['a.example', 'b.example'], ['a.example']), { risk: 'send', removed: ['b.example'] })
   assert.equal(riskOf(field('egressHosts'), ['a.example'], ['a.example', 'b.example']), undefined)
@@ -162,7 +162,6 @@ test('the changes that send content as it is or delete kept data are the ones co
   assert.deepEqual(riskOf(field('egressNonJson'), 'block', 'pass'), { risk: 'send' })
   assert.equal(riskOf(field('egressNonJson'), 'pass', 'block'), undefined)
   assert.equal(riskOf(field('egressNonJson'), undefined, 'block'), undefined)
-  assert.equal(riskOf(field('allow'), ['Ab'], ['ab']), undefined)
   assert.deepEqual(riskOf(field('excludeProviders'), [], ['openai']), { risk: 'send', added: ['openai'] })
   assert.equal(riskOf(field('excludeProviders'), ['openai'], []), undefined)
   // a count only when it gets smaller

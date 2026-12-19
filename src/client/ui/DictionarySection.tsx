@@ -1,17 +1,43 @@
 import { useEffect, useState } from 'react'
-import type { Category } from '../detector/types.ts'
+import { CATEGORY_ORDER, type Category } from '../detector/types.ts'
 import type { Translator } from '../kit.ts'
-import { DICTIONARY_MAX, type DictionaryEntry, type DictionaryStore } from '../store/dictionary.ts'
+import { DICTIONARY_MAX, type DictionaryEntry, type DictionaryReplacement, type DictionaryStore } from '../store/dictionary.ts'
 import { Select } from './Select.tsx'
 
-/** Categories a dictionary entry can report as. */
+/** Categories a dictionary entry can report as: the same 13 the detector uses. */
 const ENTRY_CATEGORIES: readonly (Category | 'dictionary')[] = [
   'dictionary',
-  'identity',
-  'secret',
-  'apikey',
-  'dsn',
+  ...CATEGORY_ORDER.filter((category) => category !== 'dictionary'),
 ]
+
+/** The per-entry replacement choice: '' follows the global style. */
+type ReplacementChoice = '' | DictionaryReplacement
+
+/** The custom text for one entry; committed on blur / Enter, not on every keystroke. */
+function ReplacementText({ t, store, entry }: { t: Translator; store: DictionaryStore; entry: DictionaryEntry }): JSX.Element {
+  const [text, setText] = useState(entry.replacementText ?? '')
+  useEffect(() => {
+    setText(entry.replacementText ?? '')
+  }, [entry.replacementText])
+  const commit = (): void => {
+    store.update(entry.value, { replacement: 'custom', replacementText: text })
+  }
+  return (
+    <input
+      type="text"
+      className="dshgb-dictionary-input dshgb-dict-replacement-text"
+      aria-label={`${t('dictionary.replacementTextLabel')} ${entry.value}`}
+      placeholder={t('dictionary.replacementTextPlaceholder')}
+      value={text}
+      maxLength={200}
+      onChange={(event) => setText(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') commit()
+      }}
+    />
+  )
+}
 
 /** Props for the dictionary manager inside the settings section. */
 export interface DictionarySectionProps {
@@ -84,6 +110,31 @@ export function DictionarySection({ t, store }: DictionarySectionProps): JSX.Ele
                   <span className="dshgb-dict-badge">{t(`category.${entry.category}`)}</span>
                   {entry.note !== undefined && (
                     <span className="dshgb-dictionary-note">{entry.note}</span>
+                  )}
+                  <Select
+                    className="dshgb-dict-replacement"
+                    label={`${t('dictionary.replacementLabel')} ${entry.value}`}
+                    preferAbove
+                    value={(entry.replacement ?? '') as ReplacementChoice}
+                    options={[
+                      { value: '', label: t('dictionary.replacement.inherit') },
+                      { value: 'placeholder', label: t('dictionary.replacement.placeholder') },
+                      { value: 'mask', label: t('dictionary.replacement.mask') },
+                      { value: 'custom', label: t('dictionary.replacement.custom') },
+                    ]}
+                    onChange={(next) => {
+                      if (next === '') {
+                        store.update(entry.value, { replacement: undefined, replacementText: undefined })
+                        return
+                      }
+                      store.update(entry.value, {
+                        replacement: next,
+                        ...(next === 'custom' && entry.replacementText === undefined ? { replacementText: '' } : {}),
+                      })
+                    }}
+                  />
+                  {entry.replacement === 'custom' && (
+                    <ReplacementText t={t} store={store} entry={entry} />
                   )}
                   <button
                     type="button"

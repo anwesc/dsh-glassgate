@@ -30,7 +30,7 @@ import { DictionarySection } from './DictionarySection.tsx'
 import { FeedbackTab } from './FeedbackTab.tsx'
 import { GlassboxLogo } from './GlassboxLogo.tsx'
 import { PrivacyFlow } from './PrivacyFlow.tsx'
-import { SettingsSection } from './SettingsSection.tsx'
+import { SettingsSection, type GatewaySettingsBinding } from './SettingsSection.tsx'
 import { useUpdateController, type UpdateController } from './useUpdateController.ts'
 
 /** Page tabs, in the order the rail lists them. */
@@ -62,8 +62,8 @@ export interface GlassboxPageProps {
   readonly seams: SeamClient
   /** The host's retained session, when the shell exposes its session list. */
   readonly sessionSource?: SessionSource | undefined
-  /** The gateway's configuration form, rendered inside the Settings tab. */
-  readonly gatewaySettings?: ReactNode
+  /** The gateway's configuration form binding, drawn inside the Settings tab. */
+  readonly gatewaySettings?: GatewaySettingsBinding
   /** The gateway's own records/outbound card, rendered inside the Records tab. */
   readonly gatewayRecords?: ReactNode
   /** The gateway's persisted request log, read for the merged record view. */

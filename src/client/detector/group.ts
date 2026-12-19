@@ -27,6 +27,8 @@ export function groupHits(hits: readonly Hit[]): HitGroup[] {
       ...(hit.label !== undefined ? { label: hit.label } : {}),
       ...(hit.reason !== undefined ? { reason: hit.reason } : {}),
       ...(hit.dictionaryNote !== undefined ? { dictionaryNote: hit.dictionaryNote } : {}),
+      ...(hit.dictionaryReplacement !== undefined ? { dictionaryReplacement: hit.dictionaryReplacement } : {}),
+      ...(hit.dictionaryText !== undefined ? { dictionaryText: hit.dictionaryText } : {}),
     })
   }
   return [...groups.values()]

@@ -2,6 +2,15 @@
 
 ## 未发布
 
+### 设置页合一（2026-12-19）
+
+- **设置只有一页**：DSHG → 设置 不再嵌 dsh-privacy-gateway 原来的 `ConfigSection`。玻璃盒的卡片和网关的 15 个页面字段按语义合成一页：保护开关（发送前 / 出网）→ 13 类检测内容 → 替换与还原 → 记录 → 出口脱敏 → 高级（高熵、Host 观测、拦截层、provider 排除、隐私页签）。网关控件抽成共用 `useGatewayConfig`（`src/gateway/client/useGatewayConfig.ts`：表单镜像、写队列、风险确认、provider 列表）；插件详情页原有的 `plugins.bundle.config` / `plugins.row.config` 注册仍可用。
+- **13 类统一门控**：新增 `src/shared/categories.ts`（`PRIVACY_CATEGORIES`、`kindCategory`、`sideEnabled`、`readCategories`）。网关 `Masker` 的所有 finder 改成按 `composer.categories` 的类别判定（kind → 类别），不再用 `secrets` / `personal` 两个粗开关。副作用按拍板接受：网关个人信息类（邮箱 / 手机号 / 身份证 / 银行卡 / 其它证件）默认从关变为开。旧 `secrets` / `personal` 只在没有任何 `categories` 的旧配置里按原含义兼容读取，页面不再显示。
+- **删除放行名单 `allow`**：schema、配置页字段、引擎门控、措辞与测试里的放行名单都删掉——没有整值放行例外。`words` 仍保留为旧版自定义词的兼容读取（已并入词典）。
+- **记录三档联动**：设置页的「记录方式」同时写 `composer.records`（发送前）与 `record`（网关）。持久保存 = `persist` + `true`；仅本次会话 = `session` + `false`；关闭 = `off` + `false`。两字段手改后不一致时页面显示更保守的一档并提示。降档先走网关的风险确认，确认成功后才写发送前层；取消则两边都不动。
+- **自定义替换文本**：词典条目新增 `replacement`（`placeholder` / `mask` / `custom`）与 `replacementText`。`custom` 有文本时发送前用该文本原样替换；缺文本或跟随全局时维持原行为。类别下拉放开到全部 13 类。
+- 测试：vitest 35 个文件 232 条通过；`node --test` 727 条，720 通过、7 条 Windows 环境性失败（与基线相同）。
+
 ### 词典统一（2026-12-19）
 
 - 发送前与网关共用一份词典：Cordis config 的 `composer` 新增长久字段 `dictionary`（`[{ value, category, note }]`，默认 `[]`，volatile）。**DSHG → 词典** 的增删改直接写回 `composer.dictionary`；网关 host 的 `resolveConfig` 把这些词并入 `words`（去重）走 TERM 规则与值表。

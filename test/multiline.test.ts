@@ -158,9 +158,6 @@ test('legacy vendor-specific kinds win and multiline values use the existing kno
   assert.deepEqual(out.hits.map((h) => h.by), ['rule', 'rule'])
   assert.equal(masker.maskText(`again ${A}`).hits[0]?.by, 'known')
   assert.deepEqual(setup({ secrets: false }).masker.maskText(text), { text, n: 0, hits: [] })
-  const allowed = setup({ allow: [A.toLowerCase()] }).masker.maskText(text)
-  assert.equal(allowed.n, 1)
-  assert.ok(allowed.text.includes(A))
   for (const h of out.hits) assert.ok(!('field' in h))
 })
 

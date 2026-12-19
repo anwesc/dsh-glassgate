@@ -1,4 +1,5 @@
 import { normalizeEgressHost, splitEgressHosts } from '../egress/host.ts'
+import { PRIVACY_CATEGORIES, readCategories } from '../../shared/categories.ts'
 
 /**
  * The settings the configuration page edits, described once so the page and
@@ -13,7 +14,7 @@ import { normalizeEgressHost, splitEgressHosts } from '../egress/host.ts'
  * they are for the person wiring the gateway, not for everyday use.
  */
 
-export type GroupId = 'mask' | 'lists' | 'record' | 'view'
+export type GroupId = 'mask' | 'record' | 'view'
 
 /**
  * What a change to a field can cost, asked about before it is written (as the
@@ -36,21 +37,19 @@ interface Base<K extends string> {
 }
 
 export type FieldSpec =
-  | (Base<'enabled' | 'secrets' | 'personal' | 'shape' | 'restoreLog' | 'maskKeys' | 'egressPersonal' | 'record' | 'recordContext' | 'vendorView' | 'showPanel'> & { kind: 'switch'; default: boolean })
+  | (Base<'enabled' | 'shape' | 'restoreLog' | 'maskKeys' | 'egressPersonal' | 'record' | 'recordContext' | 'vendorView' | 'showPanel'> & { kind: 'switch'; default: boolean })
   | (Base<'toolGuard' | 'intercept' | 'egressNonJson'> & { kind: 'choice'; choices: readonly string[]; default: string; risky?: string })
-  | (Base<'allow' | 'egressHosts'> & { kind: 'list'; default: readonly string[]; anyCase: boolean; risky: 'add' | 'remove' })
+  | (Base<'egressHosts'> & { kind: 'list'; default: readonly string[]; anyCase: boolean; risky: 'add' | 'remove' })
   | (Base<'keepDays'> & { kind: 'count'; min: number; default: number })
   | (Base<'excludeProviders'> & { kind: 'providers'; default: readonly string[] })
 
-export const GROUPS: readonly GroupId[] = ['mask', 'lists', 'record', 'view']
+export const GROUPS: readonly GroupId[] = ['mask', 'record', 'view']
 
 export const FIELDS: readonly FieldSpec[] = [
   { key: 'enabled', group: 'mask', kind: 'switch', default: true, risk: 'send' },
   // the layer is structural: it decides what is covered at all, so it is a
   // choice rather than a switch (docs/adr/0040)
   { key: 'intercept', group: 'mask', kind: 'choice', choices: ['dispatcher', 'stream'], default: 'dispatcher' },
-  { key: 'secrets', group: 'mask', kind: 'switch', default: true, half: true, risk: 'send' },
-  { key: 'personal', group: 'mask', kind: 'switch', default: false, half: true, risk: 'send' },
   { key: 'shape', group: 'mask', kind: 'switch', default: false, half: true },
   { key: 'toolGuard', group: 'mask', kind: 'choice', choices: ['off', 'warn', 'block'], default: 'off', half: true },
   // off keeps the values out of the session log, and the agent sees placeholders too (docs/adr/0003).
@@ -58,11 +57,6 @@ export const FIELDS: readonly FieldSpec[] = [
   { key: 'restoreLog', group: 'mask', kind: 'switch', default: false, risk: 'log', riskWhen: 'on' },
   // keys travel to the vendor too: off sends a secret used as a key as it is (docs/adr/0029)
   { key: 'maskKeys', group: 'mask', kind: 'switch', default: true, risk: 'send' },
-  // Your own dictionary (composer.dictionary) is the one list both layers
-  // read now; the old `words` stays in the config for a version. This group
-  // keeps only the values never masked, matched in any case: putting a value
-  // into allow is the risky direction, it goes as it is from then on.
-  { key: 'allow', group: 'lists', kind: 'list', default: [], anyCase: true, risk: 'send', risky: 'add' },
   // off drops the records still waiting to be written; fewer days deletes the older day files
   { key: 'record', group: 'record', kind: 'switch', default: true, half: true, risk: 'delete' },
   { key: 'keepDays', group: 'record', kind: 'count', min: 1, default: 30, half: true, risk: 'delete' },
@@ -155,7 +149,7 @@ export interface SummaryPart {
 
 /** What a group's header says while it is folded, so the page can stay short without hiding the state. */
 export function groupSummary(g: GroupId, value: Record<string, unknown>): SummaryPart[] {
-  const on = (k: 'enabled' | 'secrets' | 'personal' | 'shape' | 'restoreLog' | 'maskKeys' | 'record' | 'vendorView' | 'showPanel'): boolean => switchValue(value[k], spec(k, 'switch').default)
+  const on = (k: 'enabled' | 'shape' | 'restoreLog' | 'maskKeys' | 'record' | 'vendorView' | 'showPanel'): boolean => switchValue(value[k], spec(k, 'switch').default)
   // llm/stream never sees the final body: a summary must not claim a key-only
   // mask or a kept copy that this half cannot produce (docs/adr/0040)
   const stream = value.intercept === 'stream'
@@ -165,18 +159,16 @@ export function groupSummary(g: GroupId, value: Record<string, unknown>): Summar
       // the layer comes first: under llm/stream two of the switches below do nothing
       const layer = spec('intercept', 'choice')
       const parts: SummaryPart[] = [{ key: `cfg.s.intercept.${choiceValue(value.intercept, layer.choices, layer.default)}` }]
-      const kinds = (['secrets', 'personal'] as const).filter(on)
-      parts.push(...(kinds.length === 0 ? [{ key: on('maskKeys') && !stream ? 'cfg.s.maskKeysOnly' : 'cfg.s.maskNothing', off: true as const }] : kinds.map((k) => ({ key: `cfg.s.${k}` }))))
+      // a missing map is the shared default (all on), the same reading the host uses
+      const categories = readCategories(value.categories)
+      const n = PRIVACY_CATEGORIES.filter((c) => categories[c] === true).length
+      parts.push(n === 0 ? { key: on('maskKeys') && !stream ? 'cfg.s.maskKeysOnly' : 'cfg.s.maskNothing', off: true as const } : { key: 'cfg.s.categories', params: { n } })
       if (on('shape')) parts.push({ key: 'cfg.s.shape' })
       const guard = spec('toolGuard', 'choice')
       parts.push({ key: `cfg.s.toolGuard.${choiceValue(value.toolGuard, guard.choices, guard.default)}` })
       if (on('restoreLog')) parts.push({ key: 'cfg.s.restoreLog' })
       return parts
     }
-    case 'lists':
-      return [
-        { key: 'cfg.s.allow', params: { n: listValue(value.allow, spec('allow', 'list').default).length } },
-      ]
     case 'record': {
       const days = spec('keepDays', 'count')
       const parts: SummaryPart[] = on('record') ? [{ key: 'cfg.s.record', params: { n: countValue(value.keepDays, days.min, days.default) } }] : [{ key: 'cfg.s.recordOff', off: true }]

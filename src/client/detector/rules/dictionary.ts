@@ -34,6 +34,8 @@ export function dictionaryRules(entries: readonly DictionaryEntry[]): Rule[] {
       ),
     }
     if (entry.note !== undefined) rule.dictionaryNote = entry.note
+    if (entry.replacement !== undefined) rule.dictionaryReplacement = entry.replacement
+    if (entry.replacementText !== undefined) rule.dictionaryText = entry.replacementText
     return rule
   })
 }

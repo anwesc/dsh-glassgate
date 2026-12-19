@@ -7,6 +7,7 @@ import type Schema from '@deepseek-ai/schemastery'
 import { bestEffort } from './besteffort.ts'
 import { normalizeEgressHost, splitEgressHosts } from './egress/host.ts'
 import { sanitizeDictionary, type DictionaryEntry } from '../shared/dictionary.ts'
+import { categoriesFromSwitches, DEFAULT_CATEGORIES, readCategories, sideEnabled, type PrivacyCategory } from '../shared/categories.ts'
 
 export { normalizeEgressHost } from './egress/host.ts'
 
@@ -113,14 +114,8 @@ export interface PrivacyGatewayConfig {
    * the adapter resolution run twice (docs/adr/0040).
    */
   intercept?: Intercept | LiveValue<Intercept>
-  /** Mask secrets: API keys, tokens, passwords, private keys, mnemonic phrases and cookies. */
-  secrets?: boolean
-  /** Mask personal data: emails, supported phone formats, ID card and bank card numbers. */
-  personal?: boolean
   /** Your own words (a project's code name, a customer's name), masked wherever they are, as written. */
   words?: string[]
-  /** Values never masked, whichever rule finds them: each a whole value, in any case. */
-  allow?: string[]
   /**
    * What is done with a value of a kind (API_KEY, EMAIL, COOKIE, …): mask it
    * (the default), warn (send it as written and record it), or block (do not
@@ -202,6 +197,14 @@ export interface PrivacyGatewayConfig {
    * the gateway half never remounts for it.
    */
   composer?: ComposerConfig | LiveValue<ComposerConfig>
+  /**
+   * @deprecated The old coarse switches. Accepted for old config files and
+   * internal callers; the page no longer shows them and `composer.categories`
+   * is the one grid. Used only when neither is set.
+   */
+  secrets?: boolean
+  /** @deprecated Companion of `secrets`; see there. */
+  personal?: boolean
 }
 
 /**
@@ -240,10 +243,7 @@ function settingsSchema(Schema: SchemaFactory): ConfigSchema {
   return Schema.object({
     enabled: Schema.boolean().default(true).volatile(),
     intercept: Schema.union(['stream', 'dispatcher'] as const).default('dispatcher').volatile().description('工作模式，配置页的「拦截层」。两层使用相同的脱敏规则，但场景范围不同：dispatcher（默认）处理经过全局 undici dispatcher 的 JSON 模型请求，在最终请求体上脱敏；llm/stream 处理经过 DSH llm/stream 的模型调用，在 adapter 序列化前对支持的结构化文本字段脱敏。两层的功能差异与当前 DSH 的 waterfall 限制见 docs/adr/0040 / Working mode, the page’s “Layer”. Both layers use the same masking rules but cover different scenarios: dispatcher (default) masks JSON model requests through the global undici dispatcher at the final request body; llm/stream masks supported structured text fields in DSH llm/stream calls before adapter serialization. See docs/adr/0040 for functional differences and the current DSH waterfall limitation.'),
-    secrets: Schema.boolean().default(true).volatile(),
-    personal: Schema.boolean().default(false).volatile(),
     words: Schema.array(Schema.string()).default([]).volatile(),
-    allow: Schema.array(Schema.string()).default([]).volatile(),
     actions: Schema.dict(Schema.union(['mask', 'warn', 'block'] as const)).default({}),
     toolGuard: Schema.union(['off', 'warn', 'block'] as const).default('off').volatile(),
     shape: Schema.boolean().default(false).volatile(),
@@ -299,6 +299,9 @@ function settingsSchema(Schema: SchemaFactory): ConfigSchema {
           'apikey', 'secret', 'pem', 'dsn', 'suspicious',
         ] as const).default('dictionary'),
         note: Schema.string(),
+        // per-entry replacement override; absent follows the global style
+        replacement: Schema.union(['placeholder', 'mask', 'custom'] as const),
+        replacementText: Schema.string(),
       })).default([]),
     }).volatile().description(COMPOSER_DESCRIPTION),
   }) as unknown as ConfigSchema
@@ -307,17 +310,23 @@ function settingsSchema(Schema: SchemaFactory): ConfigSchema {
 /** What the configuration page edits; absent on a host that does not resolve schemastery. */
 export const Config: ConfigSchema | undefined = schemaFactory === undefined ? undefined : settingsSchema(schemaFactory)
 
-export type ResolvedConfig = Required<Omit<PrivacyGatewayConfig, 'showPanel' | 'excludeProviders' | 'intercept' | 'egressHosts' | 'egressPersonal' | 'egressNonJson' | 'composer'>> & {
+export type ResolvedConfig = Required<Omit<PrivacyGatewayConfig, 'showPanel' | 'excludeProviders' | 'intercept' | 'egressHosts' | 'egressPersonal' | 'egressNonJson' | 'composer' | 'secrets' | 'personal'>> & {
   showPanel: boolean
   excludeProviders: string[]
   intercept: Intercept
   egressHosts: string[]
   egressPersonal: boolean
   egressNonJson: EgressNonJson
-}
+    /** The one shared 13-category grid (composer.categories): both layers gate their finders with it. */
+    categories: Record<PrivacyCategory, boolean>
+    /** @deprecated readout of the old two-switch split, derived from `categories`. */
+    secrets: boolean
+    /** @deprecated readout of the old two-switch split, derived from `categories`. */
+    personal: boolean
+  }
 
 /** The volatile fields the gateway rebuilds its rules and stores from; intercept is in it so a mode edit reaches `current()` at once (showPanel and excludeProviders are read where they are used). */
-export const LIVE_FIELDS = ['enabled', 'intercept', 'secrets', 'personal', 'words', 'allow', 'toolGuard', 'shape', 'restoreLog', 'maskKeys', 'egressHosts', 'egressPersonal', 'egressNonJson', 'record', 'keepDays', 'vendorView', 'recordContext'] as const
+export const LIVE_FIELDS = ['enabled', 'intercept', 'words', 'categories', 'toolGuard', 'shape', 'restoreLog', 'maskKeys', 'egressHosts', 'egressPersonal', 'egressNonJson', 'record', 'keepDays', 'vendorView', 'recordContext'] as const
 
 /** A string that changes when one of LIVE_FIELDS does. */
 export function liveMark(cfg: ResolvedConfig): string {
@@ -327,10 +336,10 @@ export function liveMark(cfg: ResolvedConfig): string {
 export const defaults: ResolvedConfig = {
   enabled: true,
   intercept: 'dispatcher',
-  secrets: true,
-  personal: false,
   words: [],
-  allow: [],
+  categories: { ...DEFAULT_CATEGORIES },
+  secrets: true,
+  personal: true,
   actions: {},
   toolGuard: 'off',
   shape: false,
@@ -392,13 +401,18 @@ export function resolveConfig(config: PrivacyGatewayConfig = {}): ResolvedConfig
     ? c.composer as Record<string, unknown>
     : {}
   const dictionaryWords = sanitizeDictionary(composer.dictionary).map((entry) => entry.value)
+  const legacy = c.secrets !== undefined || c.personal !== undefined
+  const categories = legacy ? categoriesFromSwitches(bool(c.secrets, true), bool(c.personal, false)) : readCategories(composer.categories)
   return {
     enabled: bool(c.enabled, defaults.enabled),
     intercept: c.intercept === 'stream' ? 'stream' : c.intercept === 'dispatcher' ? 'dispatcher' : defaults.intercept,
-    secrets: bool(c.secrets, defaults.secrets),
-    personal: bool(c.personal, defaults.personal),
     words: [...new Set([...strings(c.words), ...dictionaryWords])],
-    allow: strings(c.allow),
+    // the one grid: composer.categories is what both layers read. Missing map = all on.
+    // An old config file may still carry the coarse switches; they keep their old
+    // meaning (personal defaulted to off) until the grid is written.
+    categories,
+    secrets: sideEnabled(categories, 'secrets'),
+    personal: sideEnabled(categories, 'personal'),
     actions: actions(c.actions),
     toolGuard: c.toolGuard === 'warn' || c.toolGuard === 'block' ? c.toolGuard : 'off',
     shape: bool(c.shape, defaults.shape),

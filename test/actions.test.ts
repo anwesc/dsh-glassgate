@@ -65,13 +65,6 @@ test('block stops the request with the kind, head and length, never the value, a
   assert.equal(e.records.stats().failStreak, 0)
 })
 
-test('a value on the allow list is sent whatever its kind does', () => {
-  const e = engine({ API_KEY: 'block' }, { allow: [KEY] })
-  const ex = e.maskRequest(chat(`key ${KEY}`), info)
-  assert.ok(ex)
-  assert.ok(ex.text.includes(KEY))
-})
-
 test('/privacy test shows a warned or blocked value as its placeholder, with what would be done', () => {
   const e = engine({ EMAIL: 'warn', API_KEY: 'block' })
   const face = { get active() { return e.active }, set active(v: boolean) { e.active = v }, configured: true, secrets: true, personal: true, restoreLog: false, intercept: 'dispatcher' as const, values: 0, stats: () => e.records.stats(), preview: (t: string) => e.preview(t) }

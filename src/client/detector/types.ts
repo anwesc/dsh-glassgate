@@ -55,6 +55,10 @@ export interface Hit {
   dictionaryNote?: string
   /** Set on hits produced by the user's dictionary rules. */
   fromDictionary?: boolean
+  /** Per-entry replacement override (see DictionaryEntry). */
+  dictionaryReplacement?: 'placeholder' | 'mask' | 'custom'
+  /** The literal text a `custom` replacement shows. */
+  dictionaryText?: string
 }
 
 export interface DetectOptions {
@@ -104,6 +108,8 @@ export interface Rule {
   dictionaryNote?: string
   /** Set on rules built from the user's dictionary. */
   fromDictionary?: boolean
+  dictionaryReplacement?: 'placeholder' | 'mask' | 'custom'
+  dictionaryText?: string
   validate?: (value: string) => boolean
   exclude?: (value: string) => boolean
   confidenceFor?: (value: string) => Confidence
@@ -124,6 +130,9 @@ export interface HitGroup {
   reason?: HitReason
   /** For dictionary hits: the entry's note, used in the placeholder. */
   dictionaryNote?: string
+  /** Per-entry replacement override carried from the hit. */
+  dictionaryReplacement?: 'placeholder' | 'mask' | 'custom'
+  dictionaryText?: string
 }
 
 /** Display order used by the settings page and the record breakdown. */

@@ -74,6 +74,8 @@ function runRule(text: string, rule: Rule): Hit[] {
       reason: inferReason(rule),
       ...(rule.dictionaryNote !== undefined ? { dictionaryNote: rule.dictionaryNote } : {}),
       ...(rule.fromDictionary === true ? { fromDictionary: true } : {}),
+      ...(rule.dictionaryReplacement !== undefined ? { dictionaryReplacement: rule.dictionaryReplacement } : {}),
+      ...(rule.dictionaryText !== undefined ? { dictionaryText: rule.dictionaryText } : {}),
     })
     // A self-overlap-free rule yields ascending positions, so the first
     // MAX_HITS_PER_CATEGORY hits are the ones the final cap would keep.

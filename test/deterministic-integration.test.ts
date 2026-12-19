@@ -5,6 +5,7 @@ import { getGlobalDispatcher, setGlobalDispatcher } from 'undici'
 
 import { defaults } from '../src/gateway/config.ts'
 import { PrivacyEngine, RequestBlocked } from '../src/gateway/engine.ts'
+import { categoriesFromSwitches } from '../src/shared/categories.ts'
 import { Masker, type MaskOptions } from '../src/gateway/redact/mask.ts'
 import { ValueTable } from '../src/gateway/redact/known.ts'
 import { Restorer } from '../src/gateway/redact/restore.ts'
@@ -98,7 +99,6 @@ test('bare structured private-key arrays fail closed rather than changing JSON t
   const protectedText = setup().masker.maskText(args, true, [{ start: 0, end: args.length }])
   assert.equal(protectedText.text, args)
   assert.equal(setup({ secrets: false }).masker.maskText(args, true).text, args)
-  assert.equal(setup({ allow: [KEYPAIR] }).masker.maskText(args, true).text, args)
   const warned = setup({ actions: { PRIVATE_KEY: 'warn' } }).masker.maskText(args, true)
   assert.equal(warned.text, args)
   assert.equal(warned.hits[0]!.action, 'warn')
@@ -129,7 +129,6 @@ test('parsed private arrays have uniform policies across valid JSON number and w
     assert.throws(() => setup().masker.maskText(args, true), /private key arrays in structured JSON/)
     const off = setup({ secrets: false }).masker.maskText(args, true)
     assert.equal(off.text, args)
-    assert.equal(setup({ allow: [KEYPAIR] }).masker.maskText(args, true).text, args)
     assert.equal(setup().masker.maskText(args, true, [{ start: 0, end: args.length }]).text, args)
     const warning = setup({ actions: { PRIVATE_KEY: 'warn' } }).masker.maskText(args, true)
     assert.equal(warning.text, args)
@@ -163,7 +162,6 @@ test('parsed private arrays have uniform policies across valid JSON number and w
   const document = '{"keypair":' + oversized + '}'
   assert.throws(() => setup().masker.maskText(oversized), /safe exact-restoration limit/)
   assert.throws(() => setup({ actions: { PRIVATE_KEY: 'warn' } }).masker.maskText(document, true), /safe exact-restoration limit/)
-  assert.equal(setup({ allow: [KEYPAIR] }).masker.maskText(document, true).text, document)
   assert.equal(setup().masker.maskText(document, true, [{ start: 0, end: document.length }]).text, document)
 })
 
@@ -187,9 +185,7 @@ test('typed Anthropic and Gemini arguments apply the same private-array policies
     const info = { host: 'api.invalid', path: '/v1/chat/completions' }
     const masking = new PrivacyEngine(randomBytes(32), defaults)
     assert.throws(() => masking.maskRequest(raw, info), /private key arrays in structured JSON/)
-    const allowed = new PrivacyEngine(randomBytes(32), { ...defaults, allow: [KEYPAIR] })
-    assert.equal(allowed.maskRequest(raw, info)!.text, raw)
-    const off = new PrivacyEngine(randomBytes(32), { ...defaults, secrets: false })
+    const off = new PrivacyEngine(randomBytes(32), { ...defaults, categories: categoriesFromSwitches(false, true) })
     assert.equal(off.maskRequest(raw, info)!.text, raw)
     const warning = new PrivacyEngine(randomBytes(32), { ...defaults, actions: { ...defaults.actions, PRIVATE_KEY: 'warn' } })
     const exchange = warning.maskRequest(raw, info)!

@@ -36,8 +36,6 @@ test('explicit English credential assignments mask the value, not their surround
   assert.equal(quotedResult.n, 1)
   assert.equal(quotedCase.table.get(quotedResult.hits[0]!.placeholder), PW)
   assert.equal(quotedCase.masker.maskText(PW).hits[0]!.by, 'known')
-  const allowed = new Masker(randomBytes(32), new ValueTable(100), { secrets: true, protectEnvBlock: true, protectTools: true, allow: [PW] })
-  assert.equal(allowed.maskText(quoted, true).text, quoted)
   for (const value of ['process.env.SECRET', '4.0.0-beta.1', '/Users/dev/private/secrets.txt']) {
     const args = JSON.stringify({ text: `my password is "${value}".` })
     assert.equal(setup().masker.maskText(args, true).text, args)

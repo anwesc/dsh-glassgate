@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react'
+import { createElement, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { CATEGORY_ORDER } from '../detector/types.ts'
 import type { Translator } from '../kit.ts'
@@ -10,12 +10,25 @@ import type { Settings, SettingsStore } from '../store/settings.ts'
 import { DictionarySection } from './DictionarySection.tsx'
 import { Select } from './Select.tsx'
 import type { UpdateController } from './useUpdateController.ts'
+import { Row } from '../../gateway/client/configControls.ts'
+import { FIELDS, inline, switchValue, type FieldSpec } from '../../gateway/client/fields.ts'
+import type { Key as GatewayKey, T as GatewayT } from '../../gateway/client/locales.ts'
+import type { ClientCtx } from '../../gateway/client/rpc.ts'
+import { useGatewayConfig, type GatewayConfig, type RowForm } from '../../gateway/client/useGatewayConfig.ts'
 
 /** Detection categories in the fixed order the settings page lists them. */
 const CATEGORIES = CATEGORY_ORDER
 
 /** The sample draft the replacement-style preview runs on. */
 const PREVIEW_SAMPLE = '电话 13800138000，邮箱 zhang.san@qq.com'
+
+/** What the page needs to draw the gateway's own controls itself. */
+export interface GatewaySettingsBinding {
+  readonly ctx: ClientCtx
+  readonly t: GatewayT
+  /** The form when the host hands one over; otherwise the settings mirror is read. */
+  readonly form?: RowForm
+}
 
 /** Props for the settings page (the DSHG page's Settings tab). */
 export interface SettingsSectionProps {
@@ -27,8 +40,8 @@ export interface SettingsSectionProps {
   readonly records?: RecordStore & { count?: () => number }
   /** The self-update controller; absent hides the About block. */
   readonly update?: UpdateController
-  /** The gateway's configuration form; absent hides the gateway settings. */
-  readonly gateway?: ReactNode
+  /** The gateway's configuration form and translator; absent hides its controls. */
+  readonly gateway?: GatewaySettingsBinding
   /** The whitewashing action for the gateway's own masking records. */
   readonly clearGatewayRecords?: () => Promise<boolean>
 }
@@ -48,7 +61,7 @@ function SettingsCard({
 }: {
   title?: string
   hint?: string
-  children: React.ReactNode
+  children: ReactNode
   wide?: boolean
   index?: number
 }): JSX.Element {
@@ -95,18 +108,55 @@ function SwitchRow({
   )
 }
 
+/** The gateway field with this key (they all exist: fields.test.ts). */
+function fieldFor(key: FieldSpec['key']): FieldSpec {
+  return FIELDS.find((f) => f.key === key) as FieldSpec
+}
+
+/** How much a composer record mode keeps: nothing, this session, or on disk. */
+function recordLevel(mode: Settings['records']): number {
+  return mode === 'off' ? 0 : mode === 'session' ? 1 : 2
+}
+
+/**
+ * The record mode the page shows for both layers. The composer's three-way
+ * mode and the gateway's persist switch are read together: whichever keeps
+ * less wins, so a hand-edited mismatch never shows as more than is saved.
+ */
+function mergedRecordMode(composer: Settings['records'], gatewayRecord: boolean): Settings['records'] {
+  const level = Math.min(recordLevel(composer), gatewayRecord ? 2 : 1)
+  return level === 0 ? 'off' : level === 1 ? 'session' : 'persist'
+}
+
 /**
  * The settings page: a grid of cards mirroring the DSHQ/DSHC card language.
  *
- * Every control mirrors the shared `SettingsStore`: changes are written with
- * `store.set(...)` and the rendered state follows the store subscription, so
- * external changes are reflected too. Accessible names are the translated
- * labels, so a screen reader hears the localized copy; an identity translator
- * makes the very same controls findable by locale key in tests. Clearing
- * records takes two clicks: the first flips the button into its confirm state,
- * the second clears and reports how many records were removed.
+ * The glassbox controls mirror the shared `SettingsStore`; the gateway's rows
+ * come from the one `useGatewayConfig` hook the plugin-page form uses as well,
+ * so a field behaves the same in both and the merged page needs no embedded
+ * second form. Everything is written through the same live config: changes
+ * apply from the next request.
+ *
+ * Clearing records takes two clicks: the first flips the button into its
+ * confirm state, the second clears and reports how many records were removed.
  */
-export function SettingsSection({ t, store, records, dictionary, update, gateway, clearGatewayRecords }: SettingsSectionProps): JSX.Element {
+export function SettingsSection(props: SettingsSectionProps): JSX.Element {
+  if (props.gateway === undefined) return <SettingsView {...props} gw={undefined} gwT={undefined} />
+  return <GatewayBoundSettings {...props} gateway={props.gateway} />
+}
+
+/** Keeps the gateway hook out of the branch without a gateway (hooks run unconditionally). */
+function GatewayBoundSettings(props: SettingsSectionProps & { gateway: GatewaySettingsBinding }): JSX.Element {
+  const gw = useGatewayConfig(props.gateway.ctx, props.gateway.t, props.gateway.form)
+  return <SettingsView {...props} gw={gw} gwT={props.gateway.t} />
+}
+
+interface SettingsViewProps extends SettingsSectionProps {
+  readonly gw: GatewayConfig | undefined
+  readonly gwT: GatewayT | undefined
+}
+
+function SettingsView({ t, store, records, dictionary, update, gateway, clearGatewayRecords, gw, gwT }: SettingsViewProps): JSX.Element {
   const [settings, setSettings] = useState<Settings>(() => store.get())
   const [confirming, setConfirming] = useState(false)
   const [cleared, setCleared] = useState<ClearedState | null>(null)
@@ -163,6 +213,52 @@ export function SettingsSection({ t, store, records, dictionary, update, gateway
 
   const enabledCount = CATEGORIES.filter((category) => settings.categories[category]).length
 
+  const gatewayOn = gw !== undefined && gwT !== undefined
+
+  /** One gateway field as a row of the merged page, labelled in the gateway's own words. */
+  const gatewayRow = (key: FieldSpec['key']): ReactNode => {
+    if (gw === undefined || gwT === undefined) return null
+    const f = fieldFor(key)
+    return createElement(
+      Row,
+      {
+        key,
+        title: gwT(`cfg.f.${key}` as GatewayKey),
+        titleId: `${gw.ids}${key}`,
+        hint: gwT(`cfg.f.${key}.hint` as GatewayKey),
+        note: gw.showHint(f),
+        inline: inline(f),
+        half: f.half === true,
+      },
+      gw.control(f),
+    )
+  }
+
+  // The record mode is one choice over two stored fields: the composer's
+  // three-way mode and the gateway's on-disk switch. A hand-edited mismatch
+  // is shown as the more conservative of the two and called out below.
+  const gatewayRecord = gw === undefined ? false : switchValue(gw.value('record'), true)
+  const recordMode = gw === undefined ? settings.records : mergedRecordMode(settings.records, gatewayRecord)
+  const recordMismatch = gw !== undefined && gatewayRecord !== (settings.records === 'persist')
+  // One choice, two stored fields. The gateway's write goes first because it
+  // may ask for confirmation (turning recording off is a risky change): only
+  // once it lands does the composer after it change too. A cancelled or failed
+  // gateway write therefore leaves both layers as they were.
+  const setRecordMode = (next: Settings['records']): void => {
+    if (gw === undefined) {
+      patch({ records: next })
+      return
+    }
+    const want = next === 'persist'
+    if (switchValue(gw.value('record'), true) === want) {
+      patch({ records: next })
+      return
+    }
+    void gw.write(fieldFor('record'), want).then((ok) => {
+      if (ok) patch({ records: next })
+    })
+  }
+
   return (
     <div className="dshgb-set dshgb-scope">
       <div className="dshgb-set-grid">
@@ -184,6 +280,7 @@ export function SettingsSection({ t, store, records, dictionary, update, gateway
               <span className="dshgb-set-masterlabel">{t('settings.enabled')}</span>
             </label>
           </div>
+          {gatewayOn && <div className="dshgb-set-gwrows dshgb-set-gwrows-first">{gatewayRow('enabled')}</div>}
         </SettingsCard>
 
         <SettingsCard
@@ -265,42 +362,41 @@ export function SettingsSection({ t, store, records, dictionary, update, gateway
               </div>
             </div>
           </div>
+          {gatewayOn && (
+            <div className="dshgb-set-gwrows">
+              {gatewayRow('shape')}
+              {gatewayRow('maskKeys')}
+              {gatewayRow('restoreLog')}
+              {gatewayRow('toolGuard')}
+            </div>
+          )}
         </SettingsCard>
 
-        <SettingsCard index={3} title={t('settings.behavior')}>
+        <SettingsCard index={3} title={t('settings.recordTitle')} hint={t('settings.recordHint')}>
           <div className="dshgb-set-fields">
-            <div className="dshgb-set-field">
-              <span className="dshgb-set-field-label">{t('settings.highEntropy')}</span>
-              <Select
-                label={t('settings.highEntropy')}
-                value={settings.highEntropy}
-                options={[
-                  { value: 'off', label: t('settings.highEntropyOff') },
-                  { value: 'hint', label: t('settings.highEntropyHint') },
-                  { value: 'check', label: t('settings.highEntropyCheck') },
-                ]}
-                onChange={(next) => patch({ highEntropy: next })}
-              />
-            </div>
             <div className="dshgb-set-field">
               <span className="dshgb-set-field-label">{t('settings.records')}</span>
               <Select
                 label={t('settings.records')}
-                value={settings.records}
+                value={recordMode}
                 options={[
                   { value: 'off', label: t('settings.recordsOff') },
                   { value: 'session', label: t('settings.recordsSession') },
                   { value: 'persist', label: t('settings.recordsPersist') },
                 ]}
-                onChange={(next) => patch({ records: next })}
+                onChange={(next) => setRecordMode(next as Settings['records'])}
               />
             </div>
-            <SwitchRow
-              label={t('settings.hostObserve')}
-              hint={t('settings.hostObserveHint')}
-              checked={settings.hostObserve}
-              onChange={(next) => patch({ hostObserve: next })}
-            />
+            {recordMismatch && (
+              <p className="dshgb-set-note" role="status">{t('settings.recordsMismatch')}</p>
+            )}
+            {gatewayOn && (
+              <div className="dshgb-set-gwrows">
+                {gatewayRow('keepDays')}
+                {gatewayRow('recordContext')}
+                {gatewayRow('vendorView')}
+              </div>
+            )}
             <div className="dshgb-set-clear">
               <button
                 type="button"
@@ -326,31 +422,73 @@ export function SettingsSection({ t, store, records, dictionary, update, gateway
           </div>
         </SettingsCard>
 
+        {gatewayOn && (
+          <SettingsCard index={4} title={t('settings.egress')} hint={t('settings.egressHint')}>
+            <div className="dshgb-set-gwrows">
+              {gatewayRow('egressHosts')}
+              {gatewayRow('egressPersonal')}
+              {gatewayRow('egressNonJson')}
+            </div>
+          </SettingsCard>
+        )}
+
+        <SettingsCard index={5} title={t('settings.advanced')}>
+          <div className="dshgb-set-fields">
+            <div className="dshgb-set-field">
+              <span className="dshgb-set-field-label">{t('settings.highEntropy')}</span>
+              <Select
+                label={t('settings.highEntropy')}
+                value={settings.highEntropy}
+                options={[
+                  { value: 'off', label: t('settings.highEntropyOff') },
+                  { value: 'hint', label: t('settings.highEntropyHint') },
+                  { value: 'check', label: t('settings.highEntropyCheck') },
+                ]}
+                onChange={(next) => patch({ highEntropy: next })}
+              />
+            </div>
+            <SwitchRow
+              label={t('settings.hostObserve')}
+              hint={t('settings.hostObserveHint')}
+              checked={settings.hostObserve}
+              onChange={(next) => patch({ hostObserve: next })}
+            />
+            {gatewayOn && (
+              <div className="dshgb-set-gwrows">
+                {gatewayRow('intercept')}
+                {gatewayRow('excludeProviders')}
+                {gatewayRow('showPanel')}
+              </div>
+            )}
+          </div>
+        </SettingsCard>
+
         {update !== undefined && (
-          <SettingsCard index={4} title={t('about.title')} wide>
+          <SettingsCard index={6} title={t('about.title')} wide>
             <AboutSection t={t} update={update} />
           </SettingsCard>
         )}
 
         {dictionary !== undefined && (
-          <SettingsCard index={5} title={t('dictionary.legend')}>
+          <SettingsCard index={7} title={t('dictionary.legend')}>
             <DictionarySection t={t} store={dictionary} />
           </SettingsCard>
         )}
 
-        <SettingsCard index={6}>
+        <SettingsCard index={8}>
           <div className="dshgb-set-language">
             <span>{t('settings.language')}</span>
             <span className="dshgb-set-language-value">{t('settings.languageHost')}</span>
           </div>
         </SettingsCard>
 
-        {gateway !== undefined && (
-          <div className="dshgb-set-gateway" style={{ gridColumn: '1 / -1' }}>
-            {gateway}
-          </div>
+        {gatewayOn && (
+          <p className="dshgb-set-foot pgw-cfg__foot">
+            {gwT('cfg.applies')} {gwT('cfg.others')}
+          </p>
         )}
       </div>
+      {gatewayOn && gw !== undefined ? gw.confirmation : null}
     </div>
   )
 }

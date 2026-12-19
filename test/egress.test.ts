@@ -685,7 +685,7 @@ test('a name that only contains the namespace is still a host to look at', async
   assert.ok(sneaky.length === 1, 'a host holding the namespace in passing must still be reported')
 })
 
-test('an egress body keeps no model exemption: allow, cookieKeep and the protected regions are not its rules (docs/adr/0042)', async () => {
+test('an egress body keeps no model exemption: cookieKeep and the protected regions are not its rules (docs/adr/0042)', async () => {
   const { PrivacyEngine } = await import('../src/gateway/engine.ts')
   const { defaults, resolveConfig } = await import('../src/gateway/config.ts')
   const { randomBytes } = await import('node:crypto')
@@ -693,7 +693,6 @@ test('an egress body keeps no model exemption: allow, cookieKeep and the protect
     ...defaults,
     personal: true,
     // every one of these would exempt the same text on the model path
-    allow: [KEY],
     cookieNames: ['session'],
     cookieKeep: ['session'],
     protectEnvBlock: true,

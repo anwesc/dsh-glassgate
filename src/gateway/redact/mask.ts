@@ -14,18 +14,19 @@ import { glassboxSpans } from './glassbox.ts'
 import { shapeOf, splitName } from './shape.ts'
 import { asJSON, KEPT, walkJSON, type ArrayInfo, type Edit } from './json.ts'
 import { envBlockRanges, TOOL_ROOTS, under, type Range } from '../protect.ts'
+import { kindCategory, maskCategories, PRIVACY_CATEGORIES, type PrivacyCategory } from '../../shared/categories.ts'
 
 export interface MaskOptions {
-  /** API keys, tokens, passwords, private keys, mnemonic phrases and cookies. */
-  secrets: boolean
-  /** Emails, phone numbers, ID and bank card numbers. */
+  /** The old coarse switch: credentials, addresses, connection strings. Ignored when `categories` is given. */
+  secrets?: boolean
+  /** The old coarse switch: contact and identity data. Ignored when `categories` is given. */
   personal?: boolean
+  /** The unified 13-category grid (src/shared/categories.ts); it decides which finders run. */
+  categories?: Partial<Record<PrivacyCategory, boolean>>
   protectEnvBlock: boolean
   protectTools: boolean
   /** The user's own words (a project's code name), masked wherever they are, as written. */
   words?: readonly string[]
-  /** Values sent as written whichever finder finds them: each a whole value, in any case. */
-  allow?: readonly string[]
   cookies?: CookieOptions
   /** Kinds whose values are not masked: warn sends them as written, block stops the request. Each is recorded. */
   actions?: Readonly<Record<string, 'warn' | 'block'>>
@@ -333,7 +334,7 @@ export class Masker {
   readonly #table: ValueTable
   readonly #options: MaskOptions
   readonly #memo: SentMemo
-  readonly #allow: Set<string>
+  readonly #categories: Record<PrivacyCategory, boolean>
   readonly #fingerprint: string
 
   constructor(key: Uint8Array, table: ValueTable, options: MaskOptions, memo: SentMemo = new SentMemo()) {
@@ -341,8 +342,8 @@ export class Masker {
     this.#table = table
     this.#options = options
     this.#memo = memo
-    this.#allow = new Set((options.allow ?? []).map((a) => a.trim().toLowerCase()).filter((a) => a !== ''))
-    this.#fingerprint = `${options.secrets ? 1 : 0}${options.personal ? 1 : 0}`
+    this.#categories = maskCategories(options)
+    this.#fingerprint = PRIVACY_CATEGORIES.map((c) => (this.#categories[c] ? '1' : '0')).join('')
   }
 
   /** The placeholder `value` of `kind` goes as, remembered for the reply. */
@@ -399,9 +400,16 @@ export class Masker {
     return out
   }
 
-  #covers = (kind: string): boolean => {
-    if (kind === 'TERM') return true
-    return PERSONAL_KINDS.has(kind) ? this.#options.personal === true : this.#options.secrets
+  /** Whether the unified grid turns on the category that owns `kind`. */
+  #on(kind: string): boolean {
+    return this.#categories[kindCategory(kind)] === true
+  }
+
+  #covers = (kind: string): boolean => this.#on(kind)
+
+  /** Whether the grid leaves anything at all to find. */
+  #anyOn(): boolean {
+    return PRIVACY_CATEGORIES.some((c) => this.#categories[c] === true)
   }
 
   /**
@@ -454,26 +462,26 @@ export class Masker {
     const lower = (): string => (low ??= lowerASCII(s))
     const lowerRules = (): string => (lowRules ??= lowerASCII(forRules))
     // a cookie's value is one value however else it reads (a JWT in it, token=…): by its context first
-    const cookies = !knownOnly && o.secrets ? cookieSpans(s, o.cookies, lower) : []
-    let found: Found[] = !knownOnly && o.words && o.words.length > 0 ? wordSpans(s, o.words) : []
+    const cookies = !knownOnly && this.#categories.secret ? cookieSpans(s, o.cookies, lower) : []
+    let found: Found[] = !knownOnly && this.#categories.dictionary && o.words && o.words.length > 0 ? wordSpans(s, o.words) : []
     if (!knownOnly) {
       // Proven private-key formats precede generic named values; phrases stay one secret, not individual words.
-      if (o.secrets) found.push(...cryptoSpans(s, this.#room(pass)), ...mnemonicSpans(s))
+      if (this.#categories.pem) found.push(...cryptoSpans(s, this.#room(pass)))
+      if (this.#categories.secret) found.push(...mnemonicSpans(s))
       for (const r of rules) {
-        if (r.cat === 'secret' ? !o.secrets : !o.personal) continue
+        if (!this.#covers(r.kind)) continue
         found.push(...ruleSpans(r, forRules, lowerRules, view))
       }
-      // The glassbox detector's rules as one finder: same gates (`secrets`
-      // for credentials and addresses, `personal` for contact and identity
-      // data), same pipeline from here on (sorting, overlap, allow, noIDs,
-      // placeholder, record). Only what glassbox would tick by default is
-      // masked; an entropy hint stays the composer's prompt.
-      found.push(...glassboxSpans(s, o))
+      // The glassbox detector's rules as one finder: the same unified grid and
+      // the same pipeline from here on (sorting, overlap, noIDs, placeholder,
+      // record). Only what glassbox would tick by default is masked; an
+      // entropy hint stays the composer's prompt.
+      found.push(...glassboxSpans(s, this.#categories))
       // The grammar scanner needs actual quotes, not the rule view's escape stand-ins.
-      if (o.secrets) found.push(...multilineSpans(s, escaped ? raw : undefined, view))
-      if (o.personal) found.push(...phoneSpans(s))
+      if (this.#categories.secret) found.push(...multilineSpans(s, escaped ? raw : undefined, view))
+      if (this.#categories.phone) found.push(...phoneSpans(s))
     }
-    if (o.secrets || o.personal) {
+    if (this.#anyOn()) {
       const known = (): KnownSpan[] => this.#table.knownSpans(s, this.#covers)
       const spans = pass.preview ? known() : this.#memo.spans(pass.route, this.#fingerprint, s, known)
       for (const k of spans) found.push({ ...k, by: 'known' })
@@ -517,7 +525,6 @@ export class Masker {
 
   /** Reuse ordinary non-mask auditing without recursively revalidating an already canonical array. */
   #arrayPolicy(raw: string, canonical: string, pass: Pass): void {
-    if (this.#allow.has(raw.toLowerCase()) || this.#allow.has(canonical.toLowerCase())) return
     if (raw.length > MAX_KEYPAIR_TEXT) throw new PrivateArrayTypeError('size')
     const before = pass.hits.length
     this.#mask(canonical, true, [], pass, false, true)
@@ -532,19 +539,14 @@ export class Masker {
   #mask(raw: string, escaped: boolean, keep: readonly Range[], pass: Pass, knownOnly = false, canonicalArray = false): { text: string; n: number; edits: Edit[] } {
     const o = this.#options
     const none = { text: raw, n: 0, edits: [] }
-    if (raw.length < 3 || (!o.secrets && !o.personal && !(o.words && o.words.length > 0))) return none
+    if (raw.length < 3 || (!this.#anyOn() && !(o.words && o.words.length > 0))) return none
     const view = escaped && raw.includes('\\') ? decodedView(raw) : undefined
     let found = this.#find(raw, view, escaped, pass, knownOnly)
-    const arrays = o.secrets && !knownOnly && !canonicalArray ? this.#parsedArrays(raw, this.#room(pass)) : []
+    const arrays = this.#categories.pem && !knownOnly && !canonicalArray ? this.#parsedArrays(raw, this.#room(pass)) : []
     const byStart = new Map(arrays.map((array) => [array.start, array]))
     if (arrays.length > 0) {
       found = found.filter((f) => f.by !== 'rule' || f.kind !== 'PRIVATE_KEY' || byStart.get(f.start)?.end !== f.end)
       found.push(...arrays.map((array): Found => ({ start: array.start, end: array.end, kind: 'PRIVATE_KEY', by: 'rule', bare: escaped && array.bare })))
-    }
-    const allowed = (f: Found, value: string): boolean => {
-      if (this.#allow.has(value.toLowerCase())) return true
-      const array = byStart.get(f.start)
-      return array?.end === f.end && this.#allow.has(array.canonical.toLowerCase())
     }
     if (found.length === 0) return none
     // nothing inside a placeholder already there: masking again changes nothing.
@@ -587,13 +589,11 @@ export class Masker {
     if (fixed.length > 0) found = found.filter((f) => !fixed.some((r) => overlaps(f, r)))
     // Keep exact raw forms bounded like PEM values; pathological formatting must not fill the value or audit tables.
     if (found.some((f) => byStart.get(f.start)?.end === f.end &&
-      (escaped ? unescaped(raw.slice(f.start, f.end)) : raw.slice(f.start, f.end)).length > MAX_KEYPAIR_TEXT &&
-      !allowed(f, escaped ? unescaped(raw.slice(f.start, f.end)) : raw.slice(f.start, f.end)))) {
+      (escaped ? unescaped(raw.slice(f.start, f.end)) : raw.slice(f.start, f.end)).length > MAX_KEYPAIR_TEXT)) {
       throw new PrivateArrayTypeError('size')
     }
     // A string placeholder cannot preserve a bare array's type on restoration; never silently leak or coerce it.
-    if (found.some((f) => f.bare === true && f.kind === 'PRIVATE_KEY' && raw[f.start] === '[' && raw[f.end - 1] === ']' && o.actions?.[f.kind] === undefined &&
-      !allowed(f, escaped ? unescaped(raw.slice(f.start, f.end)) : raw.slice(f.start, f.end)))) {
+    if (found.some((f) => f.bare === true && f.kind === 'PRIVATE_KEY' && raw[f.start] === '[' && raw[f.end - 1] === ']' && o.actions?.[f.kind] === undefined)) {
       throw new PrivateArrayTypeError()
     }
     // the first to start, and of those the longest, wins where they overlap;
@@ -645,7 +645,6 @@ export class Masker {
       next = f.end
       const written = raw.slice(f.start, f.end)
       const v = escaped ? unescaped(written) : written
-      if (allowed(f, v)) continue
       const action = o.actions?.[f.kind]
       const h = hint(f.kind, v, PERSONAL_KINDS.has(f.kind))
       if (action !== undefined) {
@@ -745,7 +744,7 @@ export class Masker {
     const arrayFn = (_path: string, shown: string, _key: string, raw: string, segments: readonly string[], info: ArrayInfo): void => {
       // Verified keypairs are refused wherever a bare array would change type,
       // not only under tool arguments (docs/adr/0041).
-      if (!this.#options.secrets || under(segments, defs) || (protectTools && under(segments, TOOL_ROOTS))) return
+      if (!this.#categories.pem || under(segments, defs) || (protectTools && under(segments, TOOL_ROOTS))) return
       const canonical = canonicalKeypair(raw, info, this.#room(pass))
       if (canonical === undefined) return
       if (this.#options.context) pass.at = placeOf(doc, shown, segments)

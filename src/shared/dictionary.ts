@@ -13,6 +13,16 @@ export const DICTIONARY_CATEGORIES = [
 
 export type DictionaryCategory = (typeof DICTIONARY_CATEGORIES)[number]
 
+/**
+ * How a dictionary hit is replaced in the draft. No value (undefined) follows
+ * the global replace style; the explicit ones override it for that entry:
+ * `placeholder` (the category label), `mask` (the masked shape) or `custom`
+ * (the entry's own `replacementText`, verbatim).
+ */
+export const DICTIONARY_REPLACEMENTS = ['placeholder', 'mask', 'custom'] as const
+
+export type DictionaryReplacement = (typeof DICTIONARY_REPLACEMENTS)[number]
+
 /** One user-declared sensitive term. */
 export interface DictionaryEntry {
   /** The literal text to match; compared case-insensitively. */
@@ -21,6 +31,10 @@ export interface DictionaryEntry {
   readonly category: DictionaryCategory
   /** Optional note shown in the tooltip (`【自定义：note】`). */
   readonly note?: string
+  /** Per-entry replacement override; undefined follows the global style. */
+  readonly replacement?: DictionaryReplacement
+  /** The text a `custom` replacement shows in place of the value. */
+  readonly replacementText?: string
 }
 
 /** localStorage key the dictionary lived under before it moved into the config. */
@@ -33,6 +47,7 @@ export const DICTIONARY_MAX = 500
 export const DICTIONARY_VALUE_MAX = 200
 
 const CATEGORIES = new Set<string>(DICTIONARY_CATEGORIES)
+const REPLACEMENTS = new Set<string>(DICTIONARY_REPLACEMENTS)
 
 /** The category an entry reports as: an unknown one falls back to `dictionary`. */
 export function normalizeDictionaryCategory(value: unknown): DictionaryCategory {
@@ -47,6 +62,10 @@ export function isValidDictionaryEntry(value: unknown): value is DictionaryEntry
   if (candidate.value.length > DICTIONARY_VALUE_MAX) return false
   if (typeof candidate.category !== 'string' || !CATEGORIES.has(candidate.category)) return false
   if (candidate.note !== undefined && typeof candidate.note !== 'string') return false
+  if (candidate.replacement !== undefined &&
+    (typeof candidate.replacement !== 'string' || !REPLACEMENTS.has(candidate.replacement))) return false
+  if (candidate.replacementText !== undefined &&
+    (typeof candidate.replacementText !== 'string' || candidate.replacementText.length > DICTIONARY_VALUE_MAX)) return false
   return true
 }
 
@@ -64,6 +83,8 @@ export function sanitizeDictionary(parsed: unknown): DictionaryEntry[] {
       value: raw.value,
       category: raw.category,
       ...(raw.note !== undefined && raw.note !== '' ? { note: raw.note } : {}),
+      ...(raw.replacement !== undefined ? { replacement: raw.replacement } : {}),
+      ...(raw.replacementText !== undefined && raw.replacementText !== '' ? { replacementText: raw.replacementText } : {}),
     })
     if (entries.length >= DICTIONARY_MAX) break
   }

@@ -2146,6 +2146,15 @@ body[data-ds-dark-theme] .dshgb-page-card::after {
 .dshgb-set-language { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; }
 .dshgb-set-language-value { color: var(--dshgb-muted); font-size: 11.5px; }
 
+/* The gateway's own rows, drawn inside the DSHG cards by the same hook the
+   plugin page uses. The pgw row styles are global (loaded by the gateway half). */
+.dshgb-set-gwrows { display: flex; flex-direction: column; margin-top: 6px; }
+.dshgb-set-gwrows > .pgw-cfg__row { padding: 10px 0; border-bottom: 1px solid var(--dshgb-line); }
+.dshgb-set-gwrows > .pgw-cfg__row:last-child { border-bottom: 0; padding-bottom: 0; }
+.dshgb-set-gwrows-first { margin-top: 12px; padding-top: 2px; border-top: 1px solid var(--dshgb-line); }
+.dshgb-set-note { margin: 6px 0 2px; color: var(--dshgb-muted); font-size: 11.5px; }
+.dshgb-set-foot { margin: 0; color: var(--dshgb-muted); font-size: 11.5px; }
+
 /* The dictionary card keeps its natural size. Its dropdown is portalled and
    opens upward when the room below is tight, so no reserved height is needed. */
 /* ---- Select ------------------------------------------------------------- */

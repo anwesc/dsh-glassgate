@@ -47,7 +47,7 @@ Rules fixed with the user on 2026-12-18:
 
 - The gateway's own rules remain the backbone of the automatic layer (phone, email, ID card, bank card, API key, secret, PEM, connection strings — with all the gateway's exclusion logic).
 - The glassbox detector is a complementary finder inside the gateway `Masker` (`src/gateway/redact/glassbox.ts`) for the categories the gateway has no own rule for: **crypto addresses**, **network addresses** (IPv4/IPv6/MAC), **other identity documents**. All rule-level hits of those categories take part, mapped to gateway kinds `CRYPTO` / `NETWORK` / `IDENTITY`, so placeholders, records, audit and restore share one value table and `KNOWN_KINDS`.
-- Gates follow the gateway's `secrets` / `personal`: `identity` follows `personal`, `crypto` / `network` follow `secrets`.
+- The gate is the one shared 13-category grid (`composer.categories`). `src/shared/categories.ts` maps a gateway kind back to its category (`kindCategory`) and derives the legacy `secrets` / `personal` readouts (`sideEnabled`); `identity` is a personal-data category, `crypto` / `network` are secret categories.
 - Glassbox's phone / email / idcard / bankcard / apikey / secret / pem / dsn rules are not part of the gateway automatic layer (the gateway's own rules are more precise there; enabling them all broke 37 gateway exclusion tests). The composer layer still uses all 282 glassbox rules.
 
 ## Known gaps
@@ -59,9 +59,10 @@ Rules fixed with the user on 2026-12-18:
 
 ## Settings and records (M2)
 
-- One Cordis config: the glassbox composer settings (enabled, 13 categories, style, numberPlaceholders, highEntropy, records, hostObserve) live in the `composer` section of the `dsh-glassgate` row (volatile, hot-editable, shared across browsers). DSHG → Settings renders the gateway's `ConfigSection`, so all controls are on one page.
+- One Cordis config and one settings page (2026-12-19): DSHG → Settings draws the merged controls — the glassbox composer settings (enabled, 13 categories, style, numberPlaceholders, highEntropy, records, hostObserve) and the gateway's 15 page fields grouped by meaning (protection switches, categories, replace & restore, records, egress, advanced). It no longer embeds the gateway `ConfigSection`; every gateway control still uses the shared `useGatewayConfig` hook (settings mirror, write queue, risk confirmation). The 13-category grid is the only one: one toggle gates both the pre-send scan and the gateway's automatic masking. The old `allow` allowlist has been removed — there are no pass-through exceptions. Legacy `secrets` / `personal` are read only from old configs that have no `categories`; they are no longer shown.
 - The old localStorage snapshot (`dshgb.settings.v1`) is migrated into the config on first bind and removed; an existing `composer` section is never overwritten. Without a settings form the store falls back to localStorage.
-- One dictionary for both layers: `composer.dictionary` (`[{ value, category, note }]`, volatile, hot-editable, shared across browsers). **DSHG → Dictionary** edits write it directly, and the gateway host merges those words into its `words` list (deduplicated, TERM rule). The old localStorage dictionary (`dshgb.dictionary.v1`) is migrated on first bind and removed (an existing config dictionary is never overwritten); the legacy `words` field is still read from Cordis config but hidden from the config page. The `lists` group is now called **Allowlist**; `allow` only affects gateway model-request masking (egress redaction and the pre-send scan do not read it).
+- One dictionary for both layers: `composer.dictionary` (`[{ value, category, note, replacement?, replacementText? }]`, volatile, hot-editable, shared across browsers). **DSHG → Dictionary** edits write it directly, and the gateway host merges those words into its `words` list (deduplicated, TERM rule). Each entry may override the global replace style: `replacement: 'placeholder' | 'mask' | 'custom'`, with `replacementText` for `custom`. The old localStorage dictionary (`dshgb.dictionary.v1`) is migrated on first bind and removed (an existing config dictionary is never overwritten); the legacy `words` field is still read from Cordis config but hidden from the config page.
+- Record mode is one three-way choice: persist writes `composer.records=persist` and `record=true`; this-session writes `session` + `record=false`; off writes `off` + `record=false`. If a hand-edited config has the two fields out of step, the page shows the more conservative level and says so. Turning gateway recording down goes through the gateway risk confirmation first; the composer setting is written only after it lands.
 - Records: `src/shared/privacyRecord.ts` defines the one read model (`PrivacyRecord`) for both layers. DSHG → Records defaults to "All": composer and gateway records merged by time, newest first. "Composer" / "Gateway" show one layer alone (the gateway pane still carries the outbound inventory).
 - Retention is one policy from Cordis config: `keepDays` (default 30) and `keepRecords` (default 500). Composer records in localStorage are pruned with the same values on every read/write (replacing the old 200 per-session / 30 sessions caps); the gateway deletes day files by `keepDays` and keeps `keepRecords` in memory.
 - "Clear records" in Settings asks for a second click, then clears glassbox records and calls the gateway `reset` RPC; a failure is shown.
@@ -70,8 +71,8 @@ Rules fixed with the user on 2026-12-18:
 
 ```bash
 npm ci
-npm run test:box       # vitest, 221
-npm run test:gateway   # node --test, 721 + 7 interop
+npm run test:box       # vitest, 232
+npm run test:gateway   # node --test, 727 (720 pass, 7 Windows-environment failures)
 npm run typecheck
 npm run build          # lib/index.js (host) + lib/client.js (client)
 ```

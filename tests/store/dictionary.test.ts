@@ -79,3 +79,36 @@ it('survives malformed stored JSON', () => {
   storage.map.set(DICTIONARY_KEY, '{oops')
   expect(createDictionaryStore(storage).get()).toEqual([])
 })
+
+it('keeps a per-entry replacement through add, reload, update and clear', () => {
+  const storage = memoryStorage()
+  const store = createDictionaryStore(storage)
+  expect(store.add({
+    value: 'Project X',
+    category: 'dictionary',
+    replacement: 'custom',
+    replacementText: '某项目',
+  })).toBe(true)
+  expect(createDictionaryStore(storage).get()).toEqual([
+    { value: 'Project X', category: 'dictionary', replacement: 'custom', replacementText: '某项目' },
+  ])
+  expect(store.update('Project X', { replacement: 'mask', replacementText: undefined })).toBe(true)
+  expect(store.get()).toEqual([
+    { value: 'Project X', category: 'dictionary', replacement: 'mask' },
+  ])
+  // clearing the override goes back to the global style
+  expect(store.update('Project X', { replacement: undefined, replacementText: undefined })).toBe(true)
+  expect(store.get()).toEqual([{ value: 'Project X', category: 'dictionary' }])
+  expect(store.update('missing', { replacement: 'mask' })).toBe(false)
+})
+
+it('drops a malformed replacement on import', () => {
+  const store = createDictionaryStore(null)
+  expect(store.import([
+    { value: 'keep', category: 'dictionary', replacement: 'custom', replacementText: '替换' },
+    { value: 'bad', category: 'dictionary', replacement: 'what' },
+  ])).toBe(1)
+  expect(store.get()).toEqual([
+    { value: 'keep', category: 'dictionary', replacement: 'custom', replacementText: '替换' },
+  ])
+})

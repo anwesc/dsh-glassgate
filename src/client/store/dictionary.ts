@@ -4,6 +4,7 @@ import {
   normalizeDictionaryCategory,
   sanitizeDictionary,
   type DictionaryEntry,
+  type DictionaryReplacement,
 } from '../../shared/dictionary.ts'
 
 export {
@@ -15,9 +16,40 @@ export {
   sanitizeDictionary,
   type DictionaryCategory,
   type DictionaryEntry,
+  type DictionaryReplacement,
 } from '../../shared/dictionary.ts'
 
 export type DictionaryStorage = Pick<Storage, 'getItem' | 'setItem'>
+
+/** The per-entry replacement fields a dictionary edit may change. */
+export interface DictionaryPatch {
+  replacement?: DictionaryReplacement
+  replacementText?: string
+}
+
+/** Builds one stored entry: trims the value, normalises the category, drops empty optionals. */
+function draftEntry(entry: Omit<DictionaryEntry, 'note'> & { note?: string }): DictionaryEntry {
+  return {
+    value: entry.value.trim(),
+    category: normalizeDictionaryCategory(entry.category),
+    ...(entry.note !== undefined && entry.note !== '' ? { note: entry.note } : {}),
+    ...(entry.replacement !== undefined ? { replacement: entry.replacement } : {}),
+    ...(entry.replacementText !== undefined && entry.replacementText !== '' ? { replacementText: entry.replacementText } : {}),
+  }
+}
+
+/** The entry after a replacement patch: an undefined field drops the key (back to the global style). */
+function patchedEntry(current: DictionaryEntry, patch: DictionaryPatch): DictionaryEntry {
+  const replacement = 'replacement' in patch ? patch.replacement : current.replacement
+  const replacementText = 'replacementText' in patch ? patch.replacementText : current.replacementText
+  return {
+    value: current.value,
+    category: current.category,
+    ...(current.note !== undefined ? { note: current.note } : {}),
+    ...(replacement !== undefined ? { replacement } : {}),
+    ...(replacementText !== undefined && replacementText !== '' ? { replacementText } : {}),
+  }
+}
 
 /**
  * The part of the settings store the dictionary needs. The settings store's
@@ -70,12 +102,17 @@ function createLocalDictionaryStore(storage: DictionaryStorage | null): Dictiona
       const value = entry.value.trim()
       if (value.length === 0 || value.length > 200) return false
       if (entries.some((candidate) => candidate.value.toLowerCase() === value.toLowerCase())) return false
-      const next: DictionaryEntry = {
-        value,
-        category: normalizeDictionaryCategory(entry.category),
-        ...(entry.note !== undefined && entry.note !== '' ? { note: entry.note } : {}),
-      }
+      const next: DictionaryEntry = draftEntry(entry)
       entries = sanitizeDictionary([...entries, next].slice(-DICTIONARY_MAX))
+      persist()
+      announce()
+      return true
+    },
+    update(value: string, patch: DictionaryPatch): boolean {
+      const index = entries.findIndex((candidate) => candidate.value === value)
+      if (index < 0) return false
+      const current = entries[index] as DictionaryEntry
+      entries = entries.map((candidate, i) => (i === index ? patchedEntry(current, patch) : candidate))
       persist()
       announce()
       return true
@@ -139,12 +176,15 @@ function createConfigDictionaryStore(settings: DictionarySettings): DictionarySt
       const value = entry.value.trim()
       if (value.length === 0 || value.length > 200) return false
       if (entries.some((candidate) => candidate.value.toLowerCase() === value.toLowerCase())) return false
-      const next: DictionaryEntry = {
-        value,
-        category: normalizeDictionaryCategory(entry.category),
-        ...(entry.note !== undefined && entry.note !== '' ? { note: entry.note } : {}),
-      }
+      const next: DictionaryEntry = draftEntry(entry)
       write([...entries, next].slice(-DICTIONARY_MAX))
+      return true
+    },
+    update(value: string, patch: DictionaryPatch): boolean {
+      const index = entries.findIndex((candidate) => candidate.value === value)
+      if (index < 0) return false
+      const current = entries[index] as DictionaryEntry
+      write(entries.map((candidate, i) => (i === index ? patchedEntry(current, patch) : candidate)))
       return true
     },
     remove(value: string): void {
@@ -183,6 +223,7 @@ export function createDictionaryStore(storage: DictionaryStorage | null, setting
 export type DictionaryStore = {
   get(): readonly DictionaryEntry[]
   add(entry: Omit<DictionaryEntry, 'note'> & { note?: string }): boolean
+  update(value: string, patch: DictionaryPatch): boolean
   remove(value: string): void
   clear(): void
   import(parsed: unknown): number

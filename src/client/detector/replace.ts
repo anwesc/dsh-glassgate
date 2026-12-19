@@ -60,14 +60,38 @@ export function buildReplacement(
   }
   const byStart = [...hits].sort((a, b) => a.start - b.start || a.end - b.end)
 
-  // Hits per category decide whether the category gets numbered at all.
+  /**
+   * What one hit is replaced with: a dictionary entry's own choice wins over
+   * the global style. `custom` with no usable text falls back to the style.
+   */
+  const styleOf = (hit: Hit): ReplaceStyle | 'custom' => {
+    if (hit.fromDictionary === true) {
+      if (hit.dictionaryReplacement === 'mask') return 'mask'
+      if (hit.dictionaryReplacement === 'placeholder') return 'placeholder'
+      if (
+        hit.dictionaryReplacement === 'custom' &&
+        hit.dictionaryText !== undefined &&
+        hit.dictionaryText !== ''
+      ) {
+        return 'custom'
+      }
+    }
+    return options.style
+  }
+
+  // Hits per category decide whether the category gets numbered at all. Only
+  // placeholder-style hits take part: masked and custom texts have no number.
   const counts = new Map<Category, number>()
-  for (const hit of byStart) counts.set(hit.category, (counts.get(hit.category) ?? 0) + 1)
+  for (const hit of byStart) {
+    if (styleOf(hit) !== 'placeholder') continue
+    counts.set(hit.category, (counts.get(hit.category) ?? 0) + 1)
+  }
 
   const numbers = new Map<Hit, number>()
-  if (options.style === 'placeholder' && options.numberPlaceholders) {
+  if (options.numberPlaceholders) {
     const next = new Map<Category, number>()
     for (const hit of byStart) {
+      if (styleOf(hit) !== 'placeholder') continue
       if ((counts.get(hit.category) ?? 0) > 1) {
         const n = (next.get(hit.category) ?? 0) + 1
         next.set(hit.category, n)
@@ -86,10 +110,15 @@ export function buildReplacement(
   const replacements: Replacement[] = []
   const byHit = new Map<Hit, Replacement>()
   for (const hit of byStart) {
+    const style = styleOf(hit)
     const replacement: Replacement = {
       hit,
       placeholder: placeholderOf(hit),
-      preview: options.style === 'mask' ? maskValue(hit.category, hit.value) : placeholderOf(hit),
+      preview: style === 'mask'
+        ? maskValue(hit.category, hit.value)
+        : style === 'custom'
+          ? (hit.dictionaryText as string)
+          : placeholderOf(hit),
     }
     replacements.push(replacement)
     byHit.set(hit, replacement)

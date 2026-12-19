@@ -80,8 +80,6 @@ test('trueforms are deduplicated request-only inputs for mask, warn, block, keys
     assert.equal(m.preview(KEY).trueforms, undefined)
     assert.equal(m.maskText(KEY).trueforms, undefined)
     assert.equal(m.maskKey(KEY, '').trueforms, undefined)
-    const allowed = masker({ allow: [KEY] }).maskJSON(body)
-    assert.equal(allowed?.trueforms, undefined)
   }
 })
 

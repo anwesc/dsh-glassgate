@@ -73,3 +73,49 @@ it('produces no hits when the dictionary is empty or absent', () => {
     scanDraft('glassbox 项目', { ...opts, dictionary: [] }),
   ).toHaveLength(0)
 })
+
+it('lets one entry force the masked form under the global placeholder style', () => {
+  const text = '关于 Project X 的讨论'
+  const dictionary = [
+    { value: 'Project X', category: 'dictionary' as const, replacement: 'mask' as const },
+  ]
+  const hits = scanDraft(text, { ...opts, dictionary })
+  const out = buildReplacement(text, hits, { style: 'placeholder', numberPlaceholders: true })
+  expect(out.text).toBe(`关于 ${maskValue('dictionary', 'Project X')} 的讨论`)
+})
+
+it('lets one entry force its placeholder under the global mask style', () => {
+  const text = '关于 Project X 的讨论'
+  const dictionary = [
+    { value: 'Project X', category: 'dictionary' as const, replacement: 'placeholder' as const, note: '项目' },
+  ]
+  const hits = scanDraft(text, { ...opts, dictionary })
+  const out = buildReplacement(text, hits, { style: 'mask', numberPlaceholders: true })
+  expect(out.text).toBe('关于 【自定义：项目】 的讨论')
+})
+
+it('replaces an entry with its own literal text', () => {
+  const text = '关于 Project X 和 glassbox 项目的讨论'
+  const dictionary = [
+    { value: 'glassbox 项目', category: 'identity' as const, note: '公司名' },
+    {
+      value: 'Project X',
+      category: 'dictionary' as const,
+      replacement: 'custom' as const,
+      replacementText: '某项目',
+    },
+  ]
+  const hits = scanDraft(text, { ...opts, dictionary })
+  const out = buildReplacement(text, hits, { style: 'mask', numberPlaceholders: true })
+  expect(out.text).toBe(`关于 某项目 和 ${maskValue('identity', 'glassbox 项目')}的讨论`)
+})
+
+it('falls back to the global style when a custom entry has no text', () => {
+  const text = '关于 Project X 的讨论'
+  const dictionary = [
+    { value: 'Project X', category: 'dictionary' as const, replacement: 'custom' as const, replacementText: '' },
+  ]
+  const hits = scanDraft(text, { ...opts, dictionary })
+  const out = buildReplacement(text, hits, { style: 'mask', numberPlaceholders: true })
+  expect(out.text).toBe(`关于 ${maskValue('dictionary', 'Project X')} 的讨论`)
+})

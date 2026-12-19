@@ -233,7 +233,6 @@ test('a piece of a UUID or a commit is no value', () => {
 
 test('the user’s words are masked as TERM; allowed values go as written', () => {
   assert.deepEqual(masked('Project Bluebird ships Friday', { words: ['Bluebird'] }), ['Bluebird'])
-  assert.deepEqual(masked(`key ${OPENAI}`, { allow: [OPENAI.toUpperCase()] }), [])
 })
 
 test('a value masked once is masked as known wherever it shows up again', () => {

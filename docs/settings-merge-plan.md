@@ -1,6 +1,9 @@
-# 设置页整合方案（草案 v1）
+ # 设置页整合方案（草案 v1）
 
-状态：**待老大确认，未改代码**。基线提交 `3a93133`。
+状态：**已获批准并实施（2026-12-19）**。起草基线 `3a93133`。
+
+> 老大拍板：1 接受（类别一套、网关个人信息默认开）；2 删除放行名单（「默认都是放行的」→ 不再留整值放行例外）；3 叫「词典」；4 每条词条允许自定义替换文本。
+> 实施与草案的出入以文末「实施结果」为准（例如没做「放行条目」，直接删掉了 `allow`）。
 
 ## 一句话
 
@@ -164,9 +167,18 @@
 - 两个记录字段手改后不一致 → 定义以保守为准。
 - 改完要 build + 重载插件才在已装实例生效。
 
-## 等老大回话
+## 已拍板（2026-12-19）
 
-1. 类别统一成一套，并接受网关个人信息默认变开？ → 推荐 A
-2. 放行名单并入词表做「放行」条目，还是干脆删掉？ → 推荐 B
-3. 叫「词表」还是「词典」？ → 推荐「词表」
-4. 要不要每条词条自定义替换文本？ → 推荐暂不做
+1. 类别统一成一套，并接受网关个人信息默认变开 → **接受**。
+2. 放行名单并入词表做「放行」条目，还是干脆删掉？ → **删掉**：没有放行例外，默认都脱敏。
+3. 叫「词表」还是「词典」？ → **词典**（页签与文案保持「词典」）。
+4. 要不要每条词条自定义替换文本？ → **允许**：每条词条可选占位符 / 掩码 / 自定义文本。
+
+## 实施结果
+
+- **数据层**：新增 `src/shared/categories.ts`；`src/gateway/redact/mask.ts` 的 finder 门控改为按类别（`kindCategory`），新增 `composer.categories`；`resolveConfig` 用 `readCategories`。旧 `secrets` / `personal` 仅在旧配置（无 `categories`）里按原义映射，resolved 里的 `secrets` / `personal` 是从类别算出的兼容读数。
+- **删 `allow`**：`MaskOptions` / `#allow` / `#arrayPolicy` / `allowed()`、`PrivacyGatewayConfig.allow`、schema 与配置页字段、测试里的放行断言都删掉。`words` 仍为兼容读取，`composer.dictionary` 仍并入 `words`（TERM）。
+- **词典**：`DictionaryEntry` 加 `replacement`（`placeholder` / `mask` / `custom`）与 `replacementText`；`replacementText` 最长 200 字。`replace.ts` 的 `styleOf` 让词条自己的选择压过全局样式；`custom` 用其原文替换；没有文本时回落到全局样式。词典 UI 类别下拉放开到 13 类，并有替换方式选择。
+- **设置页**：`SettingsSection.tsx` 重写为一份网格：发送前 / 出网两个开关并排（各叫各的）→ 13 类共享开关 → 替换与还原（样式、同类编号、预览 + 网关的 shape / maskKeys / restoreLog / toolGuard）→ 记录（三档联动 + keepDays / recordContext / vendorView + 清除）→ 出口脱敏 → 高级（highEntropy、hostObserve、intercept、excludeProviders、showPanel）→ 关于 / 词典 / 语言。不再嵌 `ConfigSection`；网关控件从 `useGatewayConfig` 来（从 `ConfigSection` 抽出，插件详情页也共用）。
+- **记录联动**：`mergedRecordMode` 取两边更保守的一档；不一致时显示 `settings.recordsMismatch`。`setRecordMode` 先 `gw.write(record, want)`（可能弹风险确认），成功后才 `patch({records})`；取消 / 失败两边都不变。
+- **验证**：typecheck 过；vitest 35 文件 232 条全过（含新增 `tests/client/settings-gateway-merge.test.tsx` 5 条、词典替换测试）；`node --test` 727 条 720 过 / 7 条 Windows 环境性失败（同基线）；`npm run build` 重打 `lib/`；README / README.en / CHANGELOG 更新。

@@ -14,9 +14,10 @@ import { ShieldBadge } from './ui/ShieldBadge.tsx'
 import { ensureStyles, removeStyles } from './ui/styles.ts'
 import { applyGatewayClient } from '../gateway/client/index.ts'
 import { GatewayPanel } from '../gateway/client/GatewayPanel.ts'
-import { ConfigSection } from '../gateway/client/ConfigSection.ts'
 import { configForms, findNamespace } from '../gateway/client/panelConfig.ts'
 import { fetchOverview, resetData } from '../gateway/client/rpc.ts'
+import type { ClientCtx } from '../gateway/client/rpc.ts'
+import type { T as GatewayT } from '../gateway/client/locales.ts'
 import type { GatewayRecordLike } from '../shared/privacyRecord.ts'
 
 /** Slot services this client plugin cannot work without. */
@@ -226,8 +227,8 @@ export function apply(ctx: ContextLike): void {
     const sessionSource = createSessionSource(sessions)
     // The gateway half's own translator, for the two gateway components this
     // page now carries: its configuration form and its records/outbound card.
-    const gatewayT = (ctx.locale !== undefined ? ctx.locale.bind('privacyGateway') : (key: string) => key) as Parameters<typeof ConfigSection>[0]['t']
-    const gatewayCtx = ctx as unknown as Parameters<typeof ConfigSection>[0]['ctx']
+    const gatewayT = (ctx.locale !== undefined ? ctx.locale.bind('privacyGateway') : (key: string) => key) as GatewayT
+    const gatewayCtx = ctx as unknown as ClientCtx
     // The gateway's persisted request log, for the merged (both layers) record
     // view. Built once so the page's effect does not restart every render.
     const gatewayFeed = async (): Promise<readonly GatewayRecordLike[] | undefined> => {
@@ -242,7 +243,7 @@ export function apply(ctx: ContextLike): void {
       { name: 'main', key: PANEL_ID, label: () => t('nav') },
       () => createElement(GlassboxPage, {
         t, store, records, dictionary, seams, sessionSource,
-        gatewaySettings: createElement(ConfigSection, { ctx: gatewayCtx, t: gatewayT }),
+        gatewaySettings: { ctx: gatewayCtx, t: gatewayT },
         gatewayRecords: createElement(GatewayPanel, { ctx: gatewayCtx }),
         clearGatewayRecords: async (): Promise<boolean> => (await resetData(gatewayCtx)).ok,
         gatewayFeed,

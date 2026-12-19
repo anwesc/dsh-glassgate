@@ -44,7 +44,7 @@ dsh plugin --profile <profile> add ./dsh-glassgate-1.0.0.tgz
 - **网关自有规则仍是自动层的主体**：手机号 / 邮箱 / 身份证 / 银行卡 / API Key / 通用密钥 / PEM 私钥 / 连接串（带 gateway 的排除逻辑：公钥、文件名、短样例、订单号形似手机号、URL 文件名、JSON 数字、标识符边界等）。
 - **玻璃盒检测器作为互补 finder 接入网关 Masker**（`src/gateway/redact/glassbox.ts`）：只启用网关没有自有规则的类别 —— **加密地址（crypto）、网络地址（network：IPv4/IPv6/MAC）、其它证件（identity）**。这些类别的全部规则级命中都参与自动脱敏（包括玻璃盒界面里默认不勾的，如私网 IP、MAC、ETH 地址）；玻璃盒的高熵扫描在网关层关闭。
 - 每一类都映射成网关自己的 kind：`CRYPTO` / `NETWORK` / `IDENTITY`。所以占位符、记录、审计、还原都走同一套值表与 `KNOWN_KINDS`。
-- 开关沿用网关的 `secrets` / `personal`：`identity` 跟 `personal`，`crypto` / `network` 跟 `secrets`。
+- 门控用一套 13 类：`composer.categories`（两层共用）。`src/shared/categories.ts` 的 `kindCategory()` 把网关 kind 映回类别，`sideEnabled()` 给兼容字段算值；`identity` 属个人信息，`crypto` / `network` 属密钥类。
 - 玻璃盒的 phone / email / idcard / bankcard / apikey / secret / pem / dsn 规则不参与网关自动层：网关自有规则在这些类别上更精确（实测若全量启用，会打坏 37 个网关测试的排除约定）。发送前层照旧用玻璃盒全部 282 条规则。
 
 ## 配置
@@ -55,9 +55,8 @@ dsh plugin --profile <profile> add ./dsh-glassgate-1.0.0.tgz
 |---|---|---|
 | `enabled` | `true` | 网关卡关 |
 | `intercept` | `dispatcher` | `dispatcher`（最终 JSON 请求体）或 `stream`（序列化前结构化文本） |
-| `secrets` | `true` | 密钥类（含 `CRYPTO` / `NETWORK`） |
-| `personal` | `false` | 个人信息类（含 `IDENTITY`） |
-| `words` / `allow` | `[]` | `words`：旧版自定义词（兼容保留，已并入词典）；`allow`：放行名单（整值匹配，网关模型请求脱敏不换这些值；出口脱敏与发送前扫描不读它） |
+| `categories` | 13 类全开（`composer.categories`） | 两层共用的类别开关，见上；旧 `secrets` / `personal` 仅在没有 `categories` 的旧配置里按原含义兼容读取，页面不再显示 |
+| `words` | `[]` | 旧版自定义词（兼容保留，已并入词典） |
 | `actions` | `{}` | 按 kind 的 `mask` / `warn` / `block` |
 | `toolGuard` | `off` | 模型回复里的占位符还原进工具参数：`off` / `warn` / `block` |
 | `shape` | `false` | 用同形态的假 key 代替占位符 |
@@ -68,9 +67,11 @@ dsh plugin --profile <profile> add ./dsh-glassgate-1.0.0.tgz
 | `vendorView` / `recordContext` | `false` / `true` | 厂商视图 / 记录附带上下文 |
 | `showPanel` | `false` | 会话顶部显示隐私页签 |
 
-玻璃盒的客户端设置（总开关、13 个类别、替换样式、同类编号、高熵级别、记录模式、Host 观测）在 **DSHG → 设置** 里编辑；它们已并入 Cordis config 的 `composer` 段（`dsh-glassgate` 行，volatile，热改、跨浏览器同步）。首次绑定表单时会把旧的 `localStorage` 快照（`dshgb.settings.v1`）迁移一次并删掉旧键；已有 `composer` 时不覆盖。表单不可用时回退到 `localStorage`。
+**设置只有一页**（2026-12-19）：DSHG → 设置 直接画合并后的控件，不再嵌一份网关的 `ConfigSection`。玻璃盒的控件读写 Cordis config 的 `composer` 段（volatile，热改、跨浏览器同步），网关的 15 个页面字段按语义并入同一组卡片（脱敏开关 / 类别 / 替换与还原 / 记录 / 出口脱敏 / 高级），全部走同一个 `useGatewayConfig`（表单镜像、写队列、风险确认）。13 类只画一套开关：改了它，发送前扫描与网关自动脱敏同时生效。旧 `allow` 放行名单已删除（没有「放行」例外：默认都脱敏）。
+首次绑定表单时会把旧的 `localStorage` 快照（`dshgb.settings.v1`）迁移一次并删掉旧键；已有 `composer` 时不覆盖。表单不可用时回退到 `localStorage`。
 
-**一份词典（2026-12-19）**：发送前与网关共用同一份词典，存在 Cordis config 的 `composer.dictionary`（`[{ value, category, note }]`，volatile，热改，跨浏览器同步）。**DSHG → 词典** 的增删改直接写回 `composer.dictionary`；网关 host 的 `resolveConfig` 把这些词并入 `words`（去重）走 TERM 规则。旧 `localStorage` 词典（`dshgb.dictionary.v1`）在首次绑定表单时迁移并删键（config 已有词典时不覆盖）；旧 `words` 仍可从 Cordis config 手写（兼容保留），但已从配置页隐藏。配置页的 `lists` 组更名「放行名单」。`allow` 只作用于网关模型请求脱敏：出口脱敏与发送前草稿扫描不读它。
+**一份词典（2026-12-19）**：发送前与网关共用同一份词典，存在 Cordis config 的 `composer.dictionary`（`[{ value, category, note, replacement?, replacementText? }]`，volatile，热改，跨浏览器同步）。**DSHG → 词典** 的增删改直接写回 `composer.dictionary`；网关 host 的 `resolveConfig` 把这些词并入 `words`（去重）走 TERM 规则。每条词条可选自己的替换方式（`replacement`）：`placeholder` 占位符、`mask` 掩码、`custom` 自定义文本（`replacementText`）；留空则跟随全局样式。旧 `localStorage` 词典（`dshgb.dictionary.v1`）在首次绑定表单时迁移并删键（config 已有词典时不覆盖）；旧 `words` 仍可从 Cordis config 手写（兼容保留），但已从配置页隐藏。
+记录模式在设置页是一个三档选择：持久保存写 `composer.records=persist` + `record=true`，仅本次会话写 `session` + `record=false`，关闭写 `off` + `record=false`。两个字段都是 Cordis config 的普通字段（可手改）：不一致时页面按更保守的一档显示并提示。关闭/降档先走网关的风险确认，确认落地后才写发送前层。
 
 ## 记录
 
@@ -95,7 +96,7 @@ dsh plugin --profile <profile> add ./dsh-glassgate-1.0.0.tgz
 - Node `>=24.22.3`（网关要求，取严）。
 - DSH 引擎 `>=0.2.2-rc.1`。
 - 运行时依赖：`undici@8.12.4`（网关拦截层）。客户端 bundle 由宿主提供 React / Cordis。
-- 测试：vitest（盒侧 221）+ `node --test`（网关侧 721 + 跨层 7）。
+- 测试：vitest（盒侧 232，35 个文件）+ `node --test`（网关侧 727 条，720 通过、7 条 Windows 环境性失败）。
 
 ## 已知边界
 
@@ -110,8 +111,8 @@ dsh plugin --profile <profile> add ./dsh-glassgate-1.0.0.tgz
 
 ```bash
 npm ci
-npm run test:box       # vitest：检测、替换、组件、隐私哨兵、页面、性能（221）
-npm run test:gateway   # node --test：网关 + 跨层（721 + 7）
+npm run test:box       # vitest：检测、替换、组件、隐私哨兵、页面、性能（232）
+npm run test:gateway   # node --test：网关 + 跨层（727，其中 7 条为 Windows 环境性失败）
 npm test
 npm run typecheck      # 三份 tsconfig
 npm run build          # lib/index.js（host） + lib/client.js（client）
@@ -123,6 +124,8 @@ npm run build          # lib/index.js（host） + lib/client.js（client）
 - `src/gateway/`：网关（engine、dispatcher/stream、egress、guard、records、client 配置页与统计卡）。
 - `src/gateway/redact/glassbox.ts`：玻璃盒检测器接入网关的互补 finder。
 - `src/gateway/client/GatewayPanel.ts`：网关统计卡，嵌进玻璃盒的会话隐私视图，替代原先重复的第二个会话页签。
+- `src/gateway/client/useGatewayConfig.ts`：网关配置控件的共用 hook（表单、写队列、风险确认、provider 列表）；设置页与插件详情页各处的网关配置页都用它。
+- `src/shared/categories.ts`：13 类统一门控（`kindCategory`、`sideEnabled`、`readCategories`）。
 - `src/shared/privacyRecord.ts`：两层记录共用的读模型与保留策略（`PrivacyRecord`、`retentionOf`、`retainRecords`、`mergePrivacyRecords`）。
 - `src/shared/dictionary.ts`：两层共用的词典类型与净化（`DictionaryEntry`、`sanitizeDictionary`、`dictionaryWords`），存在 `composer.dictionary`。
 - `src/gateway/redact/kinds.ts` / `ids.ts`：新增 `IDENTITY` / `CRYPTO` / `NETWORK` / `DSN` / `SUSPICIOUS` kind，`IDENTITY` 属于 `personal`。
