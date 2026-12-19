@@ -15,11 +15,11 @@ const workflow = readFileSync(new URL('../.github/workflows/release.yml', import
 // helpers above still ship and are covered by the tests below; these two
 // assertions now describe the workflow the package actually has.
 test('the release workflow checks the tag against the package version before publishing', () => {
-  const gate = workflow.indexOf('name: Check tag matches package version')
+  const gate = workflow.indexOf('name: Version matches tag')
   const publish = workflow.indexOf('name: Publish')
   assert.ok(gate >= 0 && publish > gate, 'tag/version check runs before publish')
   assert.match(workflow, /require\('\.\/package\.json'\)\.version/)
-  assert.match(workflow, /VERSION.*TAG|TAG.*VERSION/)
+  assert.match(workflow, /GITHUB_REF_NAME#v/)
 })
 
 const HEAD = 'a'.repeat(40)
@@ -46,10 +46,12 @@ test('a version tagged on another commit is elsewhere: the push did not bump it'
   assert.throws(() => tagSourceState(HEAD, '', '0.3.1;echo unsafe'))
 })
 
-test('the release workflow skips a version that is already published or staged', () => {
-  assert.match(workflow, /npm view "dsh-glassgate@\$\{VERSION\}" version/)
-  assert.ok(workflow.includes('already staged'))
-  assert.ok(workflow.indexOf("steps.presence.outputs.skip != 'true'") > 0, 'a present version turns the publish step off')
+test('the release workflow publishes via Trusted Publishing and skips an already published version', () => {
+  assert.match(workflow, /npm view "dsh-glassgate@\$version" version/)
+  assert.ok(workflow.indexOf("steps.published.outputs.skip != 'true'") > 0, 'a present version turns the publish step off')
+  assert.match(workflow, /id-token: write/)
+  assert.match(workflow, /npm publish --access public/)
+  assert.ok(!workflow.includes('secrets.NPM_TOKEN'), 'release authenticates through OIDC, not a stored npm token')
 })
 
 test('a missing release tag is allowed only before creating the tag', () => {
