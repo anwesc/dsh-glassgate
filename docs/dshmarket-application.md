@@ -4,7 +4,7 @@
 
 ## 现状
 
-- **npm 已发布**：`dsh-glassgate@1.0.1`（Trusted Publishing，带 provenance），`dist-tags.latest = 1.0.1`。仓库 `https://github.com/anwesc/dsh-glassgate` 公开，带 `dsh-plugin` topic，`package.json` 有 `dsh.bundle.patch`，`icon.png` 为 128×128 PNG。
+- **npm 已发布**：`dsh-glassgate@1.0.2`（Trusted Publishing，带 provenance；纯文档版本，刷新 npm 页面 README），`dist-tags.latest = 1.0.2`。仓库 `https://github.com/anwesc/dsh-glassgate` 公开，带 `dsh-plugin` topic，`package.json` 有 `dsh.bundle.patch`，`icon.png` 为 128×128 PNG。
 - **dshmarket 没有单独的「申请」入口。** 市场的插件目录来自精选列表 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)。上架 = 给那个仓库提一个 PR，只新增一个文件：`data/plugins/anwesc__dsh-glassgate.yml`。
 - **唯一剩余的前置条件：仓库创建满 1 天。** 仓库 `created_at` 是 2026-12-19T07:24:53Z（北京时间 15:24），所以最早在 **2026-12-20 15:24（北京时间）之后**再提。
 
@@ -83,5 +83,5 @@ What it does:
 | 已加 `dsh-plugin` topic | 已满足 |
 | `dsh.bundle` manifest | 已满足（`package.json` → `dsh.bundle.patch` = `./cordis.patch.yml`） |
 | 真实可用代码 | 已满足（vitest 242、网关测试 728 全过，CI 全绿，Ubuntu + Windows） |
-| npm 上有可安装的包 | 已满足（`dsh-glassgate@1.0.1`） |
+| npm 上有可安装的包 | 已满足（`dsh-glassgate@1.0.2`） |
 | 描述如实、分类合理 | 条目里已按实际功能写 |
