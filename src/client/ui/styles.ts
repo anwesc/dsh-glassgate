@@ -56,7 +56,13 @@ body[data-ds-dark-theme] .dshgb-scope {
   left: 16px;
   right: 16px;
   bottom: 96px;
-  z-index: 4;
+  /* The bar is portalled to <body>, so this competes with the app's own
+     overlay layers: the right sidebar (incl. the Timeline tab) and its
+     fullscreen mode (20–40), dsh-better-sidebar's panel host (25), DockKit
+     floating panes (60) and the raised zone (72–73) all sit above the
+     document flow. Stay above all of them so the hint cannot be covered —
+     but below DSH menus / popovers (100+), modals (1000) and toasts (1100). */
+  z-index: 80;
   display: flex;
   flex-direction: column;
   padding: 7px 10px 7px 8px;
