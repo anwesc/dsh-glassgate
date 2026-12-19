@@ -4,7 +4,8 @@
  * test reads the same with or without it, and one place owns the await that a
  * server's close takes.
  */
-import { mkdtempSync, rmSync } from 'node:fs'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -70,6 +71,16 @@ export async function origin(
 export function closeServer(server: Server): Promise<void> {
   server.closeAllConnections()
   return new Promise<void>((resolve) => server.close(() => resolve()))
+}
+
+/**
+ * Asserts the POSIX permission bits a private file or directory is supposed
+ * to have. Windows has no such bits: `chmod` only toggles the read-only
+ * attribute and `stat` reports 0666/0777, so the check is skipped there.
+ */
+export function assertPosixMode(path: string, expected: number): void {
+  if (process.platform === 'win32') return
+  assert.equal(statSync(path).mode & 0o777, expected)
 }
 
 /** A fresh temporary state directory, already set for the test. */

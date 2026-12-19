@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { devNull, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assertArtifactIntegrity, assertTagSource, tagSourceState } from '../scripts/release-source.mjs'
@@ -95,7 +95,11 @@ test('the CLI rejects a later same-version checkout against a real local annotat
     assert.equal(resolve(root).startsWith(resolve(tmpdir()) + sep + 'dpg-release-source-'), true)
     rmSync(root, { recursive: true, force: true })
   })
-  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull, GIT_TERMINAL_PROMPT: '0' }
+  // Git for Windows cannot read `devNull` (`\\.\nul`) as its global config
+  // file, so give it a real empty file on every platform.
+  const gitConfig = join(root, 'gitconfig')
+  writeFileSync(gitConfig, '')
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: gitConfig, GIT_TERMINAL_PROMPT: '0' }
   const git = (args: string[], cwd = root) => execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: 'pipe' })
   git(['init', '--bare', remote])
   git(['init', checkout])

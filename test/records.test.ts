@@ -12,7 +12,7 @@ import { installGateway } from '../src/gateway/install.ts'
 import { PrivacyEngine } from '../src/gateway/engine.ts'
 import { CONTEXT_CHARS } from '../src/gateway/redact/mask.ts'
 import { dayOf, MAX_RECORD_PLACES, MAX_RECORD_VALUES, RecordStore, whatOf, type MaskRecord, type ValueRecord } from '../src/gateway/records.ts'
-import { origin } from './support.ts'
+import { assertPosixMode, origin } from './support.ts'
 
 const SENTINEL = 'sk-' + 'proj-SENTINELsentinel0123456789abcd'
 const chat = (content: string) => JSON.stringify({ model: 'gpt-x', stream: false, messages: [{ role: 'user', content }] })
@@ -159,9 +159,9 @@ test('records go to a 0600 file a day in a 0700 directory, one JSON line each, w
     const [written] = engine.records.recent()
     assert.ok(written)
     assert.deepEqual(files, [`${dayOf(new Date(written.time))}.jsonl`])
-    assert.equal(statSync(dir).mode & 0o777, 0o700)
+    assertPosixMode(dir, 0o700)
     const file = join(dir, files[0] as string)
-    assert.equal(statSync(file).mode & 0o777, 0o600)
+    assertPosixMode(file, 0o600)
     const text = readFileSync(file, 'utf8')
     assert.ok(!text.includes(SENTINEL))
     const lines = text.trim().split('\n').map((l) => JSON.parse(l) as MaskRecord)

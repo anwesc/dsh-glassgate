@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,7 +12,7 @@ import { MaskingDispatcher } from '../src/gateway/dispatcher.ts'
 import { apply, name, type StreamListener } from '../src/gateway/index.ts'
 import { stateDir } from '../src/gateway/paths.ts'
 import type { OverviewSource } from '../src/gateway/remote.ts'
-import { clearStateHome, origin, tempStateHome } from './support.ts'
+import { assertPosixMode, clearStateHome, origin, tempStateHome } from './support.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { name: string }
@@ -93,7 +93,7 @@ test('apply installs the gateway and its disposal puts the previous dispatcher b
   try {
     apply({ logger, effect: (fn) => disposers.push(fn()) }, {})
     assert.ok(getGlobalDispatcher() instanceof MaskingDispatcher)
-    assert.equal(statSync(join(home, 'redact.key')).mode & 0o777, 0o600)
+    assertPosixMode(join(home, 'redact.key'), 0o600)
     for (const d of disposers) d()
     assert.equal(getGlobalDispatcher(), before)
 
@@ -168,7 +168,7 @@ test("apply keeps the state in the instance's directory, not in the shared one (
   try {
     apply({ logger, effect: (fn) => disposers.push(fn()), profileContext: { dir: profile } }, {})
     const dir = join(profile, 'plugin-data', 'dsh-glassgate')
-    assert.equal(statSync(join(dir, 'redact.key')).mode & 0o777, 0o600)
+    assertPosixMode(join(dir, 'redact.key'), 0o600)
     for (const d of disposers) d()
     assert.equal(readFileSync(join(dir, 'redact.key')).length, 32)
   } finally {

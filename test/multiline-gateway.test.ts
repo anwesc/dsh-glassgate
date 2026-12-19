@@ -1,16 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { getGlobalDispatcher, setGlobalDispatcher } from 'undici'
 
 import { defaults, resolveConfig } from '../src/gateway/config.ts'
 import { installGateway } from '../src/gateway/install.ts'
 import { PrivacyEngine, RequestBlocked } from '../src/gateway/engine.ts'
 import { RecordStore } from '../src/gateway/records.ts'
-import { origin } from './support.ts'
+import { assertPosixMode, origin } from './support.ts'
 
 // These fixtures have no vendor prefix and are not live credentials.
 const VALUES = ['Q7fK2m' + 'Zx9RtL4wVb', 'Nc1Ys6' + 'Hd3Tj5Ug0Pl']
@@ -72,7 +72,7 @@ test('multiline records persist only safe metadata in private day files', async 
     const files = readdirSync(dir).filter((f) => f.endsWith('.jsonl'))
     assert.equal(files.length, 1)
     const path = join(dir, files[0] as string)
-    assert.equal(statSync(path).mode & 0o777, 0o600)
+    assertPosixMode(path, 0o600)
     const rows = readFileSync(path, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
     assert.equal(rows.length, 3)
     assertSafe(rows)
@@ -80,7 +80,7 @@ test('multiline records persist only safe metadata in private day files', async 
     assertSafe(records.stats())
   } finally {
     await records.close()
-    assert.ok(resolve(dir).startsWith(resolve(tmpdir()) + '/') && dir.includes('dpg-multiline-record-'))
+    assert.ok(resolve(dir).startsWith(resolve(tmpdir()) + sep) && dir.includes('dpg-multiline-record-'))
     rmSync(dir, { recursive: true, force: true })
   }
 })

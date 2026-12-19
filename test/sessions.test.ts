@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -12,7 +12,7 @@ import { installGateway } from '../src/gateway/install.ts'
 import { PrivacyEngine } from '../src/gateway/engine.ts'
 import { makeSkip, routeStream } from '../src/gateway/providers.ts'
 import { MAX_SESSIONS, SessionSwitches } from '../src/gateway/sessions.ts'
-import { origin } from './support.ts'
+import { assertPosixMode, origin } from './support.ts'
 
 const OPENAI = 'sk-' + 'proj-abcdEFGH1234ijklMNOP5678qrst'
 
@@ -123,8 +123,8 @@ test('the list is saved 0600 in a 0700 directory, and no temporary file is left,
   try {
     const s = new SessionSwitches({ file })
     s.set('s1', false)
-    assert.equal(statSync(file).mode & 0o777, 0o600)
-    assert.equal(statSync(state).mode & 0o777, 0o700)
+    assertPosixMode(file, 0o600)
+    assertPosixMode(state, 0o700)
     assert.deepEqual(readdirSync(state), ['sessions.json'])
     // a directory where the file goes: the rename fails
     const blocked = join(dir, 'blocked')

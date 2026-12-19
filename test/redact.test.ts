@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -11,6 +11,7 @@ import { bodies, format, NAMESPACE } from '../src/gateway/redact/placeholder.ts'
 import { Masker, type MaskOptions } from '../src/gateway/redact/mask.ts'
 import { newTally, Restorer } from '../src/gateway/redact/restore.ts'
 import { notASlug } from '../src/gateway/redact/rules.ts'
+import { assertPosixMode } from './support.ts'
 
 // Built from pieces so no literal in the repository reads as a live credential.
 const OPENAI = 'sk-' + 'proj-abcdEFGH1234ijklMNOP5678qrst'
@@ -93,8 +94,8 @@ test('loadKey keeps one 0600 key file and reads it back', () => {
     const path = join(dir, 'state', 'redact.key')
     const first = loadKey(path)
     assert.equal(first.persisted, true)
-    assert.equal(statSync(path).mode & 0o777, 0o600)
-    assert.equal(statSync(join(dir, 'state')).mode & 0o777, 0o700)
+    assertPosixMode(path, 0o600)
+    assertPosixMode(join(dir, 'state'), 0o700)
     assert.deepEqual(loadKey(path).key, first.key)
   } finally {
     rmSync(dir, { recursive: true, force: true })
