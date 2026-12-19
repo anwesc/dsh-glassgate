@@ -656,6 +656,43 @@ body[data-ds-dark-theme] .dshgb-bar {
   font-variant-numeric: tabular-nums;
 }
 
+/* Quick collapse: floats at the viewport's bottom-right whenever something is
+   open, so a long report can be folded back in one click without scrolling up. */
+.dshgb-flow-float {
+  position: fixed;
+  right: 26px;
+  bottom: 26px;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 40px;
+  padding: 0 16px 0 11px;
+  border: 1px solid color-mix(in oklch, var(--dshgb-accent) 60%, transparent);
+  border-radius: 999px;
+  background: var(--dshgb-accent);
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 12px 28px -10px rgba(15, 23, 42, 0.45), 0 2px 6px rgba(15, 23, 42, 0.14);
+  cursor: pointer;
+  transition: transform 0.16s var(--dshgb-ease), box-shadow 0.16s var(--dshgb-ease);
+}
+.dshgb-flow-float:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 16px 34px -10px rgba(15, 23, 42, 0.5), 0 2px 6px rgba(15, 23, 42, 0.16);
+}
+.dshgb-flow-float:active { transform: translateY(0); }
+.dshgb-flow-float:focus-visible { outline: 2px solid var(--dshgb-accent-ink); outline-offset: 2px; }
+.dshgb-flow-float svg { width: 15px; height: 15px; display: block; }
+@media (prefers-reduced-motion: reduce) {
+  .dshgb-flow-float { transition: none; }
+  .dshgb-flow-float:hover { transform: none; }
+}
+
 /* ---- Privacy workflow (waterfall + detail pane) -------------------------- */
 .dshgb-workflow {
   margin-top: 18px;

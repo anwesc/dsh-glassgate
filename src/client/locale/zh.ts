@@ -298,6 +298,7 @@ export default {
   'flow.timeline.meta': '共 {n} 轮',
   'flow.expandAll': '全部展开',
   'flow.collapseAll': '全部收起',
+  'flow.quickCollapse': '快速收起',
   'flow.turnMeta': '{steps} 步 · 命中 {items} 项',
   'flow.turnMeta.clean': '{steps} 步 · 未发现',
   'flow.hits': '{n} 项',

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { Category } from '../detector/types.ts'
 import type { Translator } from '../kit.ts'
 import type { SeamObservation } from '../store/seams.ts'
@@ -111,19 +111,22 @@ const SILENCE_MS = 90_000
  *
  * - A summary first: how many items were seen, in how many steps, and a
  *   category filter to narrow the timeline.
- * - "By time": one collapsible card per turn, newest first, only the latest
- *   turn open by default. A row says in plain words what happened and how many
- *   items it hit; clicking it unfolds the detail (time, turn, status, share).
+ * - "By time": one collapsible card per turn, newest first, all collapsed by
+ *   default so a long session still opens as a short report. A row says in
+ *   plain words what happened and how many items it hit; clicking it unfolds
+ *   the detail (time, turn, status, share).
  * - "By category": the report the other way round — which categories appeared,
- *   how many items each, and on which steps.
+ *   how many items each, and on which steps. All groups start closed.
+ * - Whenever anything is open, a floating button at the bottom-right collapses
+ *   every turn, step detail and category again in one click.
  */
 export function PrivacyFlow({ observations, t, showHead = true }: PrivacyFlowProps): JSX.Element | null {
   const [view, setView] = useState<'time' | 'category'>('time')
   const [filter, setFilter] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set())
   const [selected, setSelected] = useState<string | null>(null)
-  // `undefined` means "the first category is open"; `null` means all are closed.
-  const [openCat, setOpenCat] = useState<string | null | undefined>(undefined)
+  // `null` means all categories are closed; a category name opens just that one.
+  const [openCat, setOpenCat] = useState<string | null>(null)
 
   const { lanes, totals, groups, itemCount, hitSteps, count } = useMemo(() => {
     const sorted = [...observations].sort((a, b) => a.at - b.at)
@@ -195,15 +198,6 @@ export function PrivacyFlow({ observations, t, showHead = true }: PrivacyFlowPro
     return { lanes: laneList, totals, groups, itemCount, hitSteps, count: sorted.length }
   }, [observations])
 
-  const latestNumber = lanes.length > 0 ? lanes[lanes.length - 1]!.number : null
-
-  // The newest turn starts open. A state change of the user (collapsing it)
-  // does not re-trigger this: only a newly arrived turn does.
-  useEffect(() => {
-    if (latestNumber === null) return
-    setExpanded((previous) => (previous.has(latestNumber) ? previous : new Set(previous).add(latestNumber)))
-  }, [latestNumber])
-
   if (count === 0) {
     return (
       <section className="dshgb-flow">
@@ -236,14 +230,9 @@ export function PrivacyFlow({ observations, t, showHead = true }: PrivacyFlowPro
     if (next === activeFilter) return
     setFilter(next)
     setSelected(null)
-    if (next === null) {
-      setExpanded(new Set(latestNumber === null ? [] : [latestNumber]))
-      return
-    }
-    const matching = lanes
-      .filter((lane) => lane.steps.some((step) => (step.observation.counts[next] ?? 0) > 0))
-      .map((lane) => lane.number)
-    setExpanded(new Set(matching))
+    // Whatever the next subset is, it opens collapsed: the filter is meant to
+    // shorten the report, not to unfold every matching turn at once.
+    setExpanded(new Set())
   }
 
   const toggleAll = (): void => {
@@ -251,12 +240,23 @@ export function PrivacyFlow({ observations, t, showHead = true }: PrivacyFlowPro
   }
 
   const toggleLane = (number: number): void => {
-    setExpanded((previous) => {
-      const next = new Set(previous)
-      if (next.has(number)) next.delete(number)
-      else next.add(number)
-      return next
-    })
+    const closing = expanded.has(number)
+    const next = new Set(expanded)
+    if (closing) next.delete(number)
+    else next.add(number)
+    setExpanded(next)
+    if (closing) setSelected(null)
+  }
+
+  // Anything open in the current view — at least one turn, or a category group.
+  // When nothing is open there is nothing to collapse, so the button stays hidden.
+  const anythingOpen = view === 'time'
+    ? visibleLanes.some((lane) => expanded.has(lane.number))
+    : openCat !== null
+  const collapseEverything = (): void => {
+    setExpanded(new Set())
+    setSelected(null)
+    setOpenCat(null)
   }
 
   return (
@@ -483,8 +483,8 @@ export function PrivacyFlow({ observations, t, showHead = true }: PrivacyFlowPro
           <p className="dshgb-flow-catlead">
             {groups.length === 0 ? t('flow.category.empty') : t('flow.category.lead')}
           </p>
-          {groups.map((group, index) => {
-            const open = openCat === undefined ? index === 0 : openCat === group.category
+          {groups.map((group) => {
+            const open = openCat === group.category
             return (
               <div key={group.category} className="dshgb-flow-catblock" data-open={open ? 'true' : 'false'}>
                 <button
@@ -527,6 +527,27 @@ export function PrivacyFlow({ observations, t, showHead = true }: PrivacyFlowPro
             )
           })}
         </>
+      )}
+
+      {anythingOpen && (
+        <button
+          type="button"
+          className="dshgb-flow-float"
+          onClick={collapseEverything}
+          aria-label={t('flow.quickCollapse')}
+          title={t('flow.quickCollapse')}
+        >
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M6 13l6-6 6 6M6 19l6-6 6 6"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          {t('flow.quickCollapse')}
+        </button>
       )}
     </section>
   )

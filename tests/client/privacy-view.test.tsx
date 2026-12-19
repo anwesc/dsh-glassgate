@@ -36,6 +36,7 @@ const t = (key: string, vars?: Record<string, string>): string => {
     'flow.timeline.meta': '共 {n} 轮',
     'flow.expandAll': '全部展开',
     'flow.collapseAll': '全部收起',
+    'flow.quickCollapse': '快速收起',
     'flow.turnMeta': '{steps} 步 · 命中 {items} 项',
     'flow.turnMeta.clean': '{steps} 步 · 未发现',
     'flow.hits': '{n} 项',
@@ -138,6 +139,9 @@ it('merges host seam counts and never shows their text', async () => {
   })
   // The flow graph renders each step as an SVG node.
   expect(document.querySelector('.dshgb-flow')).not.toBeNull()
+  // Turns open folded; the card itself already carries the counts.
+  expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(0)
+  fireEvent.click(document.querySelector('.dshgb-flow-lanehead')!)
   expect(document.querySelectorAll('.dshgb-flow-node').length).toBeGreaterThan(0)
   expect(document.body.textContent).toContain('手机号 ×2')
 })
@@ -203,6 +207,9 @@ it('refreshes the seam list on its own while the tab is open', async () => {
     await vi.advanceTimersByTimeAsync(0)
   })
   expect(fetchImpl).toHaveBeenCalledTimes(1)
+  // Cards start folded; unfold the turn to watch its steps fill in live.
+  fireEvent.click(document.querySelector('.dshgb-flow-lanehead')!)
+  expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(1)
 
   // A new seam arrives; the poll must pick it up without any click. Advance
   // past both the poll interval and the client's own 5s response cache, which
@@ -269,6 +276,7 @@ it('treats every seam observation as a bypass, by construction', async () => {
   expect(document.body.textContent).toContain('138****8000')
   expect(document.body.textContent).toContain('有内容绕过了输入框')
   // The workflow shows the step; the alert above it is what marks it a bypass.
+  fireEvent.click(document.querySelector('.dshgb-flow-lanehead')!)
   expect(document.body.textContent).toContain('你发出的消息')
 })
 
@@ -289,6 +297,7 @@ it('warns about a seam with no matching redaction', async () => {
     await Promise.resolve()
   })
   expect(document.body.textContent).toContain('有内容绕过了输入框')
+  fireEvent.click(document.querySelector('.dshgb-flow-lanehead')!)
   expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(1)
 })
 
@@ -302,6 +311,7 @@ it('unfolds a step detail under its row when the step is clicked', async () => {
   await act(async () => {
     await Promise.resolve()
   })
+  fireEvent.click(document.querySelector('.dshgb-flow-lanehead')!)
   const node = document.querySelector('.dshgb-flow-node') as HTMLButtonElement
   expect(node.getAttribute('aria-expanded')).toBe('false')
   expect(document.querySelector('.dshgb-flow-detail')).toBeNull()
@@ -341,9 +351,12 @@ it('shows a summary first and one collapsible card per turn, newest first', asyn
   const lanes = [...document.querySelectorAll('.dshgb-flow-lane')]
   expect(lanes.length).toBe(2)
   expect(lanes[0]?.querySelector('.dshgb-flow-lanename')?.textContent).toBe('第 2 轮')
-  expect(lanes[0]?.getAttribute('data-open')).toBe('true')
+  expect(lanes[0]?.getAttribute('data-open')).toBe('false')
   expect(lanes[1]?.getAttribute('data-open')).toBe('false')
-  // Only the newest turn's steps are on screen until the older card is opened.
+  // Nothing is unfolded by default: a busy session still opens as a short page.
+  expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(0)
+  expect(document.querySelector('.dshgb-flow-float')).toBeNull()
+  fireEvent.click(lanes[0]!.querySelector('.dshgb-flow-lanehead')!)
   expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(1)
   fireEvent.click(lanes[1]!.querySelector('.dshgb-flow-lanehead')!)
   expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(3)
@@ -361,6 +374,7 @@ it('filters the timeline by category and can return to all', async () => {
   expect(document.querySelectorAll('.dshgb-flow-lane').length).toBe(1)
   expect(document.querySelector('.dshgb-flow-lanename')?.textContent).toBe('第 2 轮')
   expect(document.querySelector('.dshgb-flow-turnbar')?.textContent).toContain('含「邮箱」的环节 · 1 轮')
+  expect(document.querySelector('.dshgb-flow-lane')?.getAttribute('data-open')).toBe('false')
   const allChip = chips.find((chip) => chip.textContent?.includes('全部'))!
   fireEvent.click(allChip)
   expect(document.querySelectorAll('.dshgb-flow-lane').length).toBe(2)
@@ -371,14 +385,17 @@ it('expands every turn at once and folds them all again', async () => {
     { at: T0, turn: 1, seam: 'llm', kind: 'user', counts: { phone: 1 }, total: 1 },
     { at: T0 + 1000, turn: 2, seam: 'llm', kind: 'user', counts: { email: 1 }, total: 1 },
   ])
-  expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(1)
+  expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(0)
+  expect(document.querySelector('.dshgb-flow-float')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '全部展开' }))
   expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(2)
+  expect(document.querySelector('.dshgb-flow-float')).not.toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '全部收起' }))
   expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(0)
+  expect(document.querySelector('.dshgb-flow-float')).toBeNull()
 })
 
-it('offers a by-category report with the largest category open first', async () => {
+it('offers a by-category report with the largest category first, all folded', async () => {
   await renderFlow([
     { at: T0, turn: 1, seam: 'llm', kind: 'user', counts: { phone: 2, email: 1 }, total: 3 },
     { at: T0 + 1000, turn: 2, seam: 'llm', kind: 'assistant', counts: { phone: 1 }, total: 1 },
@@ -387,9 +404,76 @@ it('offers a by-category report with the largest category open first', async () 
   const blocks = [...document.querySelectorAll('.dshgb-flow-catblock')]
   expect(blocks.length).toBe(2)
   expect(blocks[0]?.querySelector('.dshgb-flow-catname')?.textContent).toBe('手机号')
-  expect(blocks[0]?.getAttribute('data-open')).toBe('true')
+  expect(blocks[0]?.getAttribute('data-open')).toBe('false')
   expect(blocks[1]?.getAttribute('data-open')).toBe('false')
+  expect(document.querySelectorAll('.dshgb-flow-catrow').length).toBe(0)
+  expect(document.querySelector('.dshgb-flow-float')).toBeNull()
+  fireEvent.click(blocks[0]!.querySelector('.dshgb-flow-cathead')!)
   expect(blocks[0]?.querySelectorAll('.dshgb-flow-catrow').length).toBe(2)
   fireEvent.click(blocks[1]!.querySelector('.dshgb-flow-cathead')!)
   expect(blocks[1]?.querySelectorAll('.dshgb-flow-catrow').length).toBe(1)
+  expect(blocks[0]?.getAttribute('data-open')).toBe('false')
+})
+
+it('floats a quick-collapse button only while something is open, and folds it all in one click', async () => {
+  await renderFlow([
+    { at: T0, turn: 1, seam: 'llm', kind: 'user', counts: { phone: 1 }, total: 1 },
+    { at: T0 + 1000, turn: 2, seam: 'llm', kind: 'assistant', counts: { email: 1 }, total: 1 },
+  ])
+  expect(document.querySelector('.dshgb-flow-float')).toBeNull()
+  fireEvent.click(document.querySelectorAll('.dshgb-flow-lanehead')[0]!)
+  expect(document.querySelector('.dshgb-flow-float')).not.toBeNull()
+  expect(screen.getByRole('button', { name: '快速收起' })).toBeTruthy()
+  // Open a step's detail under the turn as well; one click must fold both.
+  fireEvent.click(document.querySelector('.dshgb-flow-node')!)
+  expect(document.querySelector('.dshgb-flow-detail')).not.toBeNull()
+  fireEvent.click(document.querySelector('.dshgb-flow-float')!)
+  expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(0)
+  expect(document.querySelectorAll('.dshgb-flow-detail').length).toBe(0)
+  expect(document.querySelector('.dshgb-flow-float')).toBeNull()
+  // The same button also folds an open category group.
+  fireEvent.click(screen.getByRole('tab', { name: '按类别' }))
+  fireEvent.click(document.querySelector('.dshgb-flow-cathead')!)
+  expect(document.querySelector('.dshgb-flow-catrow')).not.toBeNull()
+  expect(document.querySelector('.dshgb-flow-float')).not.toBeNull()
+  fireEvent.click(document.querySelector('.dshgb-flow-float')!)
+  expect(document.querySelectorAll('.dshgb-flow-catrow').length).toBe(0)
+  expect(document.querySelector('.dshgb-flow-float')).toBeNull()
+})
+
+it('changes filter without unfolding any turn', async () => {
+  await renderFlow([
+    { at: T0, turn: 1, seam: 'llm', kind: 'user', counts: { phone: 1 }, total: 1 },
+    { at: T0 + 1000, turn: 2, seam: 'llm', kind: 'user', counts: { email: 1 }, total: 1 },
+  ])
+  fireEvent.click(document.querySelectorAll('.dshgb-flow-lanehead')[0]!)
+  expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(1)
+  const chips = [...document.querySelectorAll('.dshgb-flow-filter')] as HTMLButtonElement[]
+  fireEvent.click(chips.find((chip) => chip.textContent?.includes('邮箱'))!)
+  expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(0)
+  expect(document.querySelector('.dshgb-flow-float')).toBeNull()
+  fireEvent.click(chips.find((chip) => chip.textContent?.includes('全部'))!)
+  expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(0)
+})
+
+it('keeps a newly arrived turn folded while the tab is open', async () => {
+  vi.useFakeTimers()
+  const observations: unknown[] = [
+    { at: T0, turn: 1, seam: 'llm', kind: 'user', counts: { phone: 1 }, total: 1 },
+  ]
+  const { client } = fakeSeams(() => observations)
+  render(
+    <PrivacyView sessionId="s1" t={t} records={createRecordStore(null)} seams={client} store={createSettingsStore(null)} />,
+  )
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  observations.push({ at: T0 + 1000, turn: 2, seam: 'llm', kind: 'assistant', counts: { email: 1 }, total: 1 })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(9000)
+  })
+  expect(document.querySelectorAll('.dshgb-flow-lane').length).toBe(2)
+  expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(0)
+  expect(document.querySelector('.dshgb-flow-float')).toBeNull()
+  vi.useRealTimers()
 })

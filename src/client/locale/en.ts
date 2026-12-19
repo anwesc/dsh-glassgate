@@ -298,6 +298,7 @@ export default {
   'flow.timeline.meta': '{n} turn(s)',
   'flow.expandAll': 'Expand all',
   'flow.collapseAll': 'Collapse all',
+  'flow.quickCollapse': 'Collapse all',
   'flow.turnMeta': '{steps} step(s) · {items} item(s) hit',
   'flow.turnMeta.clean': '{steps} step(s) · nothing found',
   'flow.hits': '{n} item(s)',
