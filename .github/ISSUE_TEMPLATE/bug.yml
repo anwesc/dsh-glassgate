@@ -1,12 +1,12 @@
 name: Bug 报告
-description: 玻璃盒的行为不对、检测不准，或者界面异常
+description: 玻璃网关的行为不对、检测不准，或者界面异常
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
         感谢反馈。请尽量写清「发生了什么」和「期望是什么」。
-        DSHG 页的「反馈」页已经把诊断信息预填在下面的描述里，可以直接修改。
+        玻璃网关页的「反馈」页已经把诊断信息预填在下面的描述里，可以直接修改。
   - type: textarea
     id: details
     attributes:

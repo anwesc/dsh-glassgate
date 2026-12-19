@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        问之前可以先看一眼 README 的「更新」与「DSHG 页面」两节。
+        问之前可以先看一眼 README 的「更新」等相关章节。
   - type: textarea
     id: details
     attributes:

@@ -11,7 +11,7 @@
  * is what GitHub prefills from the URL.
  */
 
-export const FEEDBACK_REPO = 'Seramys/dsh-glassbox'
+export const FEEDBACK_REPO = 'anwesc/dsh-glassgate'
 export const ISSUE_NEW_URL = `https://github.com/${FEEDBACK_REPO}/issues/new`
 
 export interface FeedbackCategoryDef {

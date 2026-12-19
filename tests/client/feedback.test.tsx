@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
   buildIssueUrl,
   composeIssueBody,
+  FEEDBACK_REPO,
   formatDiagnostics,
   ISSUE_NEW_URL,
   truncate,
@@ -60,6 +61,12 @@ it('targets the YAML form field and the category template', () => {
   expect(url).toContain('template=bug.yml')
   expect(url).toContain('title=%E6%A0%87%E9%A2%98')
   expect(url).toContain('details=')
+})
+
+it('files issues in this repository, not in the upstream glassbox one', () => {
+  expect(FEEDBACK_REPO).toBe('anwesc/dsh-glassgate')
+  expect(ISSUE_NEW_URL).toBe('https://github.com/anwesc/dsh-glassgate/issues/new')
+  expect(buildIssueUrl('feature', 'x', 'y').startsWith(ISSUE_NEW_URL)).toBe(true)
 })
 
 it('collapses whitespace and ellipsises a long value', () => {
