@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Category } from '../detector/types.ts'
 import type { Translator } from '../kit.ts'
 import type { SeamObservation } from '../store/seams.ts'
@@ -6,20 +6,22 @@ import type { SeamObservation } from '../store/seams.ts'
 /** A step kind as the host reports it. */
 type StepKind = 'user' | 'tool-call' | 'tool-result' | 'assistant' | 'context' | 'system'
 
-/** Props for the flow timeline. */
+/** Props for the flow view. */
 export interface PrivacyFlowProps {
   readonly observations: readonly SeamObservation[]
   readonly t: Translator
+  /** Draw the section title and note here; off when the page already has a head. */
+  readonly showHead?: boolean
 }
 
-/** Locale key per step kind. */
-const KIND_KEY: Record<StepKind, string> = {
-  user: 'workflow.kind.user',
-  'tool-call': 'workflow.kind.toolCall',
-  'tool-result': 'workflow.kind.toolResult',
-  assistant: 'workflow.kind.assistant',
-  context: 'workflow.kind.context',
-  system: 'workflow.kind.system',
+/** Locale key per step kind: what a person would say happened. */
+const STEP_KEY: Record<StepKind, string> = {
+  user: 'flow.step.user',
+  'tool-call': 'flow.step.toolCall',
+  'tool-result': 'flow.step.toolResult',
+  assistant: 'flow.step.assistant',
+  context: 'flow.step.context',
+  system: 'flow.step.system',
 }
 
 /** Colours for the small kind glyph square and its label. */
@@ -41,7 +43,7 @@ const CATEGORY_WEIGHT: Partial<Record<Category, number>> = {
   network: 4, suspicious: 5,
 }
 
-/** Accent per category, used by the dots and the breakdown bars. */
+/** Accent per category, used by the dots, the tags and the breakdown bars. */
 const CATEGORY_COLOR: Partial<Record<Category, string>> = {
   apikey: '#d1445f', pem: '#d1445f',
   secret: '#d97706', idcard: '#d97706', bankcard: '#d97706', dsn: '#d97706',
@@ -58,6 +60,26 @@ function categoriesOf(counts: Readonly<Record<string, number>>): Array<[string, 
   return Object.entries(counts).sort((a, b) => weightOf(a[0]) - weightOf(b[0]) || b[1] - a[1])
 }
 
+/** How many items each category contributed across a set of steps, largest first. */
+function totalsOf(steps: readonly FlowStep[]): Array<[string, number]> {
+  const summed = new Map<string, number>()
+  for (const step of steps) {
+    for (const [category, value] of Object.entries(step.observation.counts)) {
+      summed.set(category, (summed.get(category) ?? 0) + value)
+    }
+  }
+  return [...summed.entries()].sort((a, b) => b[1] - a[1] || weightOf(a[0]) - weightOf(b[0]))
+}
+
+const pad = (value: number): string => String(value).padStart(2, '0')
+
+/** Wall-clock time of an observation: HH:mm, or HH:mm:ss in the rows. */
+function clock(at: number, seconds = true): string {
+  const date = new Date(at)
+  const base = `${pad(date.getHours())}:${pad(date.getMinutes())}`
+  return seconds ? `${base}:${pad(date.getSeconds())}` : base
+}
+
 interface FlowStep {
   readonly id: string
   readonly observation: SeamObservation
@@ -69,25 +91,52 @@ interface FlowLane {
   readonly steps: readonly FlowStep[]
 }
 
+interface StepHit {
+  readonly lane: FlowLane
+  readonly step: FlowStep
+  readonly count: number
+}
+
+interface CategoryGroup {
+  readonly category: string
+  readonly items: number
+  readonly steps: readonly StepHit[]
+}
+
 /** How long without a turn counter still reads as "the next turn started". */
 const SILENCE_MS = 90_000
 
 /**
- * The privacy flow, drawn as a vertical timeline: one row per turn, one card
- * per step. No canvas, no panning, no zooming — the previous graph put steps in
- * a dotted canvas that scrolled sideways and took a click to read; a plain
- * list shows every count in place and opens the detail under the row.
+ * The privacy flow, as a short report instead of a long list:
  *
- * A row is a button: the glyph and kind say who acted, the tool name says
- * what, the chips say which categories crossed it and how many. Clicking the
- * row unfolds the detail (time, status, per-category share) beneath it.
+ * - A summary first: how many items were seen, in how many steps, and a
+ *   category filter to narrow the timeline.
+ * - "By time": one collapsible card per turn, newest first, only the latest
+ *   turn open by default. A row says in plain words what happened and how many
+ *   items it hit; clicking it unfolds the detail (time, turn, status, share).
+ * - "By category": the report the other way round — which categories appeared,
+ *   how many items each, and on which steps.
  */
-export function PrivacyFlow({ observations, t }: PrivacyFlowProps): JSX.Element | null {
+export function PrivacyFlow({ observations, t, showHead = true }: PrivacyFlowProps): JSX.Element | null {
+  const [view, setView] = useState<'time' | 'category'>('time')
+  const [filter, setFilter] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set())
   const [selected, setSelected] = useState<string | null>(null)
+  // `undefined` means "the first category is open"; `null` means all are closed.
+  const [openCat, setOpenCat] = useState<string | null | undefined>(undefined)
 
-  const { lanes, totals, count } = useMemo(() => {
+  const { lanes, totals, groups, itemCount, hitSteps, count } = useMemo(() => {
     const sorted = [...observations].sort((a, b) => a.at - b.at)
-    if (sorted.length === 0) return { lanes: [] as FlowLane[], totals: [] as Array<[string, number]>, count: 0 }
+    if (sorted.length === 0) {
+      return {
+        lanes: [] as FlowLane[],
+        totals: [] as Array<[string, number]>,
+        groups: [] as CategoryGroup[],
+        itemCount: 0,
+        hitSteps: 0,
+        count: 0,
+      }
+    }
 
     // One lane per turn: an explicit host turn wins; otherwise a user step or
     // a long silence opens the next turn. Mirrors what the graph used to do.
@@ -112,144 +161,372 @@ export function PrivacyFlow({ observations, t }: PrivacyFlowProps): JSX.Element 
     }))
 
     const summed = new Map<string, number>()
+    let itemCount = 0
+    let hitSteps = 0
     for (const observation of sorted) {
+      let stepTotal = 0
       for (const [category, value] of Object.entries(observation.counts)) {
         summed.set(category, (summed.get(category) ?? 0) + value)
+        stepTotal += value
+      }
+      if (stepTotal > 0) hitSteps += 1
+      itemCount += stepTotal
+    }
+    const totals = [...summed.entries()].sort((a, b) => b[1] - a[1] || weightOf(a[0]) - weightOf(b[0]))
+
+    // The same steps, grouped by category: which categories appeared, how
+    // many items each, and every step that carried one.
+    const byCategory = new Map<string, { items: number; steps: StepHit[] }>()
+    for (const laneItem of laneList) {
+      for (const step of laneItem.steps) {
+        for (const [category, value] of Object.entries(step.observation.counts)) {
+          if (value <= 0) continue
+          const group = byCategory.get(category) ?? { items: 0, steps: [] }
+          group.items += value
+          group.steps.push({ lane: laneItem, step, count: value })
+          byCategory.set(category, group)
+        }
       }
     }
-    return {
-      lanes: laneList,
-      totals: categoriesOf(Object.fromEntries(summed)),
-      count: sorted.length,
-    }
+    const groups: CategoryGroup[] = [...byCategory.entries()]
+      .map(([category, group]) => ({ category, items: group.items, steps: group.steps }))
+      .sort((a, b) => b.items - a.items || weightOf(a.category) - weightOf(b.category))
+
+    return { lanes: laneList, totals, groups, itemCount, hitSteps, count: sorted.length }
   }, [observations])
+
+  const latestNumber = lanes.length > 0 ? lanes[lanes.length - 1]!.number : null
+
+  // The newest turn starts open. A state change of the user (collapsing it)
+  // does not re-trigger this: only a newly arrived turn does.
+  useEffect(() => {
+    if (latestNumber === null) return
+    setExpanded((previous) => (previous.has(latestNumber) ? previous : new Set(previous).add(latestNumber)))
+  }, [latestNumber])
 
   if (count === 0) {
     return (
       <section className="dshgb-flow">
-        <header className="dshgb-flow-head">
-          <div>
-            <h4>{t('flow.title')}</h4>
-            <p className="dshgb-flow-note">{t('flow.empty')}</p>
-          </div>
-        </header>
+        {showHead ? (
+          <header className="dshgb-flow-head">
+            <div>
+              <h4>{t('flow.title')}</h4>
+              <p className="dshgb-flow-note">{t('flow.empty')}</p>
+            </div>
+          </header>
+        ) : (
+          <p className="dshgb-flow-empty">{t('flow.empty')}</p>
+        )}
       </section>
     )
   }
 
+  const activeFilter = filter !== null && totals.some(([category]) => category === filter) ? filter : null
+  const visibleLanes = activeFilter === null
+    ? lanes
+    : lanes
+        .map((lane) => ({
+          ...lane,
+          steps: lane.steps.filter((step) => (step.observation.counts[activeFilter] ?? 0) > 0),
+        }))
+        .filter((lane) => lane.steps.length > 0)
+  const allExpanded = visibleLanes.length > 0 && visibleLanes.every((lane) => expanded.has(lane.number))
+
+  const chooseFilter = (next: string | null): void => {
+    if (next === activeFilter) return
+    setFilter(next)
+    setSelected(null)
+    if (next === null) {
+      setExpanded(new Set(latestNumber === null ? [] : [latestNumber]))
+      return
+    }
+    const matching = lanes
+      .filter((lane) => lane.steps.some((step) => (step.observation.counts[next] ?? 0) > 0))
+      .map((lane) => lane.number)
+    setExpanded(new Set(matching))
+  }
+
+  const toggleAll = (): void => {
+    setExpanded(allExpanded ? new Set() : new Set(visibleLanes.map((lane) => lane.number)))
+  }
+
+  const toggleLane = (number: number): void => {
+    setExpanded((previous) => {
+      const next = new Set(previous)
+      if (next.has(number)) next.delete(number)
+      else next.add(number)
+      return next
+    })
+  }
+
   return (
-    <section className="dshgb-flow">
-      <header className="dshgb-flow-head">
-        <div>
-          <h4>{t('flow.title')}</h4>
-          <p className="dshgb-flow-note">{t('flow.note')}</p>
+    <section className="dshgb-flow" data-view={view}>
+      <div className="dshgb-flow-bar">
+        {showHead && (
+          <div className="dshgb-flow-title">
+            <h4>{t('flow.title')}</h4>
+            <p className="dshgb-flow-note">{t('flow.note')}</p>
+          </div>
+        )}
+        <div className="dshgb-flow-tabs" role="tablist" aria-label={t('flow.view.label')}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'time'}
+            className="dshgb-flow-tab"
+            data-active={view === 'time' ? 'true' : undefined}
+            onClick={() => { setView('time') }}
+          >
+            {t('flow.view.time')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'category'}
+            className="dshgb-flow-tab"
+            data-active={view === 'category' ? 'true' : undefined}
+            onClick={() => { setView('category') }}
+          >
+            {t('flow.view.category')}
+          </button>
         </div>
-        <span className="dshgb-flow-meta">{t('flow.meta').replace('{n}', String(count))}</span>
-      </header>
-
-      <div className="dshgb-flow-timeline">
-        {lanes.map((lane) => (
-          <section key={lane.index} className="dshgb-flow-lane">
-            <header className="dshgb-flow-lanehead">
-              <span className="dshgb-flow-lanename">{t('flow.turn').replace('{n}', String(lane.number))}</span>
-              <span className="dshgb-flow-lanemeta">{t('flow.steps').replace('{n}', String(lane.steps.length))}</span>
-            </header>
-            <ol className="dshgb-flow-steps">
-              {lane.steps.map((step) => {
-                const observation = step.observation
-                const kind = (observation.kind as StepKind | undefined) ?? 'system'
-                const style = KIND_STYLE[kind] ?? KIND_STYLE.system
-                const isOpen = selected === step.id
-                const entries = categoriesOf(observation.counts)
-                return (
-                  <li key={step.id} className="dshgb-flow-step" data-open={isOpen ? 'true' : 'false'}>
-                    <button
-                      type="button"
-                      className="dshgb-flow-node"
-                      aria-expanded={isOpen}
-                      onClick={() => { setSelected(isOpen ? null : step.id) }}
-                    >
-                      <span className="dshgb-flow-glyph" style={{ background: style.bg, color: style.color }}>
-                        <Glyph kind={kind} />
-                      </span>
-                      <span className="dshgb-flow-body">
-                        <span className="dshgb-flow-kind" style={{ color: style.color }}>
-                          {t(KIND_KEY[kind])}
-                          {observation.error === true && (
-                            <span className="dshgb-flow-badge">{t('workflow.detail.errorYes')}</span>
-                          )}
-                        </span>
-                        <span className="dshgb-flow-name">
-                          {observation.tool ?? t('workflow.detail.noTool')}
-                        </span>
-                      </span>
-                      <span className="dshgb-flow-counts">
-                        {entries.map(([category, value]) => (
-                          <span key={category} className="dshgb-flow-chip">
-                            <span className="dshgb-flow-dot" style={{ background: colorOf(category) }} />
-                            {t(`category.${category}`)}×{value}
-                          </span>
-                        ))}
-                      </span>
-                      <span className="dshgb-flow-toggle" aria-hidden="true">
-                        {isOpen ? t('flow.collapse') : t('flow.expand')}
-                      </span>
-                    </button>
-
-                    {isOpen && (
-                      <div className="dshgb-flow-detail">
-                        <dl className="dshgb-flow-props">
-                          <div>
-                            <dt>{t('workflow.detail.time')}</dt>
-                            <dd>{new Date(observation.at).toLocaleTimeString()}</dd>
-                          </div>
-                          <div>
-                            <dt>{t('workflow.detail.status')}</dt>
-                            <dd data-error={observation.error === true ? 'true' : undefined}>
-                              {observation.error === true ? t('workflow.detail.errorYes') : t('workflow.detail.ok')}
-                            </dd>
-                          </div>
-                        </dl>
-                        <div className="dshgb-flow-breakdown">
-                          {entries.map(([category, value]) => {
-                            const share = observation.total === 0 ? 0 : Math.round((value / observation.total) * 100)
-                            return (
-                              <div key={category} className="dshgb-flow-bar">
-                                <span className="dshgb-flow-barlabel">{t(`category.${category}`)}</span>
-                                <span className="dshgb-flow-bartrack">
-                                  <span
-                                    className="dshgb-flow-barfill"
-                                    style={{ width: `${Math.max(4, share)}%`, background: colorOf(category) }}
-                                  />
-                                </span>
-                                <span className="dshgb-flow-barvalue">×{value}</span>
-                              </div>
-                            )
-                          })}
-                        </div>
-                        <p className="dshgb-flow-detailnote">{t('workflow.detail.note')}</p>
-                      </div>
-                    )}
-                  </li>
-                )
-              })}
-            </ol>
-          </section>
-        ))}
       </div>
 
-      {totals.length > 0 && (
-        <dl className="dshgb-flow-totals">
-          {totals.map(([category, value]) => (
-            <div key={category}>
-              <dt>
+      <div className="dshgb-flow-summary">
+        <div className="dshgb-flow-sumline">
+          <span className="dshgb-flow-bignum">{itemCount}</span>
+          <div className="dshgb-flow-sumtext">
+            <span className="dshgb-flow-sumtitle">
+              {t('flow.summary.title').replace('{steps}', String(hitSteps))}
+            </span>
+            <span className="dshgb-flow-sumsub">
+              {t('flow.summary.sub').replace('{n}', String(count))}
+            </span>
+          </div>
+        </div>
+
+        {view === 'time' && totals.length > 0 && (
+          <div className="dshgb-flow-filters" role="group" aria-label={t('flow.filter')}>
+            <span className="dshgb-flow-filterlabel">{t('flow.filter')}</span>
+            <button
+              type="button"
+              className="dshgb-flow-filter"
+              data-active={activeFilter === null ? 'true' : undefined}
+              aria-pressed={activeFilter === null}
+              onClick={() => { chooseFilter(null) }}
+            >
+              {t('flow.filter.all').replace('{n}', String(itemCount))}
+            </button>
+            {totals.map(([category, value]) => (
+              <button
+                key={category}
+                type="button"
+                className="dshgb-flow-filter"
+                data-active={activeFilter === category ? 'true' : undefined}
+                aria-pressed={activeFilter === category}
+                onClick={() => { chooseFilter(category) }}
+              >
                 <span className="dshgb-flow-dot" style={{ background: colorOf(category) }} />
-                {t(`category.${category}`)}
-              </dt>
-              <dd>×{value}</dd>
-            </div>
-          ))}
-        </dl>
+                {t(`category.${category}`)} {value}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {view === 'time' ? (
+        <>
+          <div className="dshgb-flow-turnbar">
+            <span>
+              {activeFilter === null
+                ? t('flow.timeline.meta').replace('{n}', String(lanes.length))
+                : t('flow.filter.meta')
+                    .replace('{name}', t(`category.${activeFilter}`))
+                    .replace('{n}', String(visibleLanes.length))}
+            </span>
+            {visibleLanes.length > 0 && (
+              <button type="button" className="dshgb-flow-linkbtn" onClick={toggleAll}>
+                {allExpanded ? t('flow.collapseAll') : t('flow.expandAll')}
+              </button>
+            )}
+          </div>
+
+          <div className="dshgb-flow-turns">
+            {[...visibleLanes].reverse().map((lane) => {
+              const open = expanded.has(lane.number)
+              const laneTotals = totalsOf(lane.steps)
+              const laneItems = laneTotals.reduce((sum, [, value]) => sum + value, 0)
+              const first = lane.steps[0]!.observation.at
+              const last = lane.steps[lane.steps.length - 1]!.observation.at
+              return (
+                <section key={lane.number} className="dshgb-flow-lane" data-open={open ? 'true' : 'false'}>
+                  <button
+                    type="button"
+                    className="dshgb-flow-lanehead"
+                    aria-expanded={open}
+                    onClick={() => { toggleLane(lane.number) }}
+                  >
+                    <span className="dshgb-flow-lanename">{t('flow.turn').replace('{n}', String(lane.number))}</span>
+                    <span className="dshgb-flow-lanerange">{clock(first, false)} – {clock(last, false)}</span>
+                    <span className="dshgb-flow-lanecats">
+                      {laneTotals.map(([category, value]) => (
+                        <span key={category} className="dshgb-flow-tag">
+                          <span className="dshgb-flow-dot" style={{ background: colorOf(category) }} />
+                          {t(`category.${category}`)} ×{value}
+                        </span>
+                      ))}
+                    </span>
+                    <span className="dshgb-flow-lanemeta">
+                      {laneItems > 0
+                        ? t('flow.turnMeta')
+                            .replace('{steps}', String(lane.steps.length))
+                            .replace('{items}', String(laneItems))
+                        : t('flow.turnMeta.clean').replace('{steps}', String(lane.steps.length))}
+                    </span>
+                    <span className="dshgb-flow-chev" aria-hidden="true">{open ? '▴' : '▾'}</span>
+                  </button>
+
+                  {open && (
+                    <ol className="dshgb-flow-steps">
+                      {lane.steps.map((step) => {
+                        const observation = step.observation
+                        const kind = (observation.kind as StepKind | undefined) ?? 'system'
+                        const style = KIND_STYLE[kind] ?? KIND_STYLE.system
+                        const isOpen = selected === step.id
+                        const entries = categoriesOf(observation.counts)
+                        const stepItems = entries.reduce((sum, [, value]) => sum + value, 0)
+                        return (
+                          <li key={step.id} className="dshgb-flow-step" data-open={isOpen ? 'true' : 'false'}>
+                            <button
+                              type="button"
+                              className="dshgb-flow-node"
+                              aria-expanded={isOpen}
+                              onClick={() => { setSelected(isOpen ? null : step.id) }}
+                            >
+                              <span className="dshgb-flow-glyph" style={{ background: style.bg, color: style.color }}>
+                                <Glyph kind={kind} />
+                              </span>
+                              <span className="dshgb-flow-time">{clock(observation.at)}</span>
+                              <span className="dshgb-flow-what">
+                                <b>{t(STEP_KEY[kind])}</b>
+                                {observation.tool !== undefined && (
+                                  <span className="dshgb-flow-tool">{observation.tool}</span>
+                                )}
+                                {observation.error === true && (
+                                  <span className="dshgb-flow-badge">{t('workflow.detail.errorYes')}</span>
+                                )}
+                              </span>
+                              <span
+                                className="dshgb-flow-hits"
+                                data-zero={stepItems === 0 ? 'true' : undefined}
+                              >
+                                {stepItems === 0 ? '—' : t('flow.hits').replace('{n}', String(stepItems))}
+                              </span>
+                              <span className="dshgb-flow-chev" aria-hidden="true">{isOpen ? '▴' : '▾'}</span>
+                            </button>
+
+                            {isOpen && (
+                              <div className="dshgb-flow-detail">
+                                <dl className="dshgb-flow-props">
+                                  <div>
+                                    <dt>{t('workflow.detail.time')}</dt>
+                                    <dd>{clock(observation.at)}</dd>
+                                  </div>
+                                  <div>
+                                    <dt>{t('workflow.detail.turn')}</dt>
+                                    <dd>{t('flow.turn').replace('{n}', String(lane.number))}</dd>
+                                  </div>
+                                  <div>
+                                    <dt>{t('workflow.detail.status')}</dt>
+                                    <dd data-error={observation.error === true ? 'true' : undefined}>
+                                      {observation.error === true ? t('workflow.detail.errorYes') : t('workflow.detail.ok')}
+                                    </dd>
+                                  </div>
+                                </dl>
+                                <div className="dshgb-flow-breakdown">
+                                  {entries.map(([category, value]) => {
+                                    const share = observation.total === 0
+                                      ? 0
+                                      : Math.round((value / observation.total) * 100)
+                                    return (
+                                      <div key={category} className="dshgb-flow-meter">
+                                        <span className="dshgb-flow-meterlabel">
+                                          <span className="dshgb-flow-dot" style={{ background: colorOf(category) }} />
+                                          {t(`category.${category}`)}
+                                        </span>
+                                        <span className="dshgb-flow-metertrack">
+                                          <span
+                                            className="dshgb-flow-meterfill"
+                                            style={{ width: `${Math.max(4, share)}%`, background: colorOf(category) }}
+                                          />
+                                        </span>
+                                        <span className="dshgb-flow-metervalue">×{value}</span>
+                                      </div>
+                                    )
+                                  })}
+                                </div>
+                                <p className="dshgb-flow-detailnote">{t('workflow.detail.note')}</p>
+                              </div>
+                            )}
+                          </li>
+                        )
+                      })}
+                    </ol>
+                  )}
+                </section>
+              )
+            })}
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="dshgb-flow-catlead">
+            {groups.length === 0 ? t('flow.category.empty') : t('flow.category.lead')}
+          </p>
+          {groups.map((group, index) => {
+            const open = openCat === undefined ? index === 0 : openCat === group.category
+            return (
+              <div key={group.category} className="dshgb-flow-catblock" data-open={open ? 'true' : 'false'}>
+                <button
+                  type="button"
+                  className="dshgb-flow-cathead"
+                  aria-expanded={open}
+                  onClick={() => { setOpenCat(open ? null : group.category) }}
+                >
+                  <span className="dshgb-flow-catdot" style={{ background: colorOf(group.category) }} />
+                  <span className="dshgb-flow-catname">{t(`category.${group.category}`)}</span>
+                  <span className="dshgb-flow-catcount">
+                    {t('flow.category.meta')
+                      .replace('{items}', String(group.items))
+                      .replace('{steps}', String(group.steps.length))}
+                  </span>
+                  <span className="dshgb-flow-chev" aria-hidden="true">{open ? '▴' : '▾'}</span>
+                </button>
+                {open && (
+                  <ul className="dshgb-flow-catlist">
+                    {[...group.steps].reverse().map(({ lane, step, count: hits }) => {
+                      const observation = step.observation
+                      const kind = (observation.kind as StepKind | undefined) ?? 'system'
+                      return (
+                        <li key={step.id} className="dshgb-flow-catrow">
+                          <span className="dshgb-flow-time">{clock(observation.at)}</span>
+                          <span className="dshgb-flow-what">
+                            <b>{t(STEP_KEY[kind])}</b>
+                            {observation.tool !== undefined && (
+                              <span className="dshgb-flow-tool">{observation.tool}</span>
+                            )}
+                          </span>
+                          <span className="dshgb-flow-catturn">{t('flow.turn').replace('{n}', String(lane.number))}</span>
+                          <span className="dshgb-flow-catcount-cell">{t('flow.hits').replace('{n}', String(hits))}</span>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </div>
+            )
+          })}
+        </>
       )}
     </section>
   )

@@ -715,36 +715,8 @@ function FlowTab({ t, store, seams, sessionId, gatewaySettings }: FlowProps): JS
     }
   }, [seams, effective, settings.hostObserve, autoRefresh, tick])
 
-  const totalItems = observations.reduce((sum, item) => sum + item.total, 0)
-  const categories = new Set<string>()
-  for (const obs of observations) for (const cat of Object.keys(obs.counts)) categories.add(cat)
-
   return (
     <>
-      <div className="dshgb-page-stats dshgb-page-stats-3">
-        <div className="dshgb-page-stat" data-tone="violet">
-          <span className="dshgb-page-stat-icon" aria-hidden="true"><StatIcon kind="seams" /></span>
-          <div className="dshgb-page-stat-body">
-            <span className="dshgb-page-stat-value">{observations.length}</span>
-            <span className="dshgb-page-stat-label">{t('page.flow.statSteps')}</span>
-          </div>
-        </div>
-        <div className="dshgb-page-stat" data-tone="amber">
-          <span className="dshgb-page-stat-icon" aria-hidden="true"><StatIcon kind="session" /></span>
-          <div className="dshgb-page-stat-body">
-            <span className="dshgb-page-stat-value">{totalItems}</span>
-            <span className="dshgb-page-stat-label">{t('page.flow.statItems')}</span>
-          </div>
-        </div>
-        <div className="dshgb-page-stat" data-tone="blue">
-          <span className="dshgb-page-stat-icon" aria-hidden="true"><StatIcon kind="categories" /></span>
-          <div className="dshgb-page-stat-body">
-            <span className="dshgb-page-stat-value">{categories.size}</span>
-            <span className="dshgb-page-stat-label">{t('page.flow.statCategories')}</span>
-          </div>
-        </div>
-      </div>
-
       <div className="dshgb-page-card">
         <div className="dshgb-page-section-head">
           <div>
@@ -801,7 +773,7 @@ function FlowTab({ t, store, seams, sessionId, gatewaySettings }: FlowProps): JS
                       <p>{t('privacy.alert.body').replace('{n}', String(observations.length))}</p>
                     </div>
                   )}
-                  <PrivacyFlow observations={observations} t={t} />
+                  <PrivacyFlow observations={observations} t={t} showHead={false} />
                 </>
               )}
       </div>

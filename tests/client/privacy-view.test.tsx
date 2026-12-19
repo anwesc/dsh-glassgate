@@ -23,10 +23,36 @@ const t = (key: string, vars?: Record<string, string>): string => {
     'privacy.seam.tool': '工具结果',
     'privacy.seam.llm': '模型流',
     'flow.title': '隐私数据流',
-    'flow.note': '每个节点是一步，连线是同一份数据从一步流到下一步。',
-    'flow.meta': '{n} 个节点',
-    'flow.detail.step': '第几步',
-    'flow.detail.note': '节点里的彩色圆点是命中的类别。',
+    'flow.note': '每次发送前，脱敏层在你和模型之间看见的敏感信息。',
+    'flow.turn': '第 {n} 轮',
+    'flow.view.label': '查看方式',
+    'flow.view.time': '按时间',
+    'flow.view.category': '按类别',
+    'flow.summary.title': '项敏感信息，出现在 {steps} 个环节里',
+    'flow.summary.sub': '本次会话共 {n} 个环节。这里只记录数量，不保存原文。',
+    'flow.filter': '按类别筛选',
+    'flow.filter.all': '全部 {n}',
+    'flow.filter.meta': '含「{name}」的环节 · {n} 轮',
+    'flow.timeline.meta': '共 {n} 轮',
+    'flow.expandAll': '全部展开',
+    'flow.collapseAll': '全部收起',
+    'flow.turnMeta': '{steps} 步 · 命中 {items} 项',
+    'flow.turnMeta.clean': '{steps} 步 · 未发现',
+    'flow.hits': '{n} 项',
+    'flow.step.user': '你发出的消息',
+    'flow.step.toolCall': '调用工具',
+    'flow.step.toolResult': '工具返回结果',
+    'flow.step.assistant': '助手回复',
+    'flow.step.context': '上下文送入模型',
+    'flow.step.system': '系统提示',
+    'flow.category.lead': '按类别看：哪类敏感信息最多，它又流过了哪些环节。',
+    'flow.category.empty': '这次会话没有命中任何敏感信息。',
+    'flow.category.meta': '{items} 项 · {steps} 个环节',
+    'workflow.detail.time': '时间',
+    'workflow.detail.turn': '轮次',
+    'workflow.detail.status': '状态',
+    'workflow.detail.ok': '正常',
+    'workflow.detail.note': '只记数量，不记原文。',
     'workflow.title': '隐私工作流',
     'workflow.meta': '{turns} 轮 · {steps} 个环节',
     'workflow.note': '按时间顺序列出敏感信息流经的每一步',
@@ -113,7 +139,7 @@ it('merges host seam counts and never shows their text', async () => {
   // The flow graph renders each step as an SVG node.
   expect(document.querySelector('.dshgb-flow')).not.toBeNull()
   expect(document.querySelectorAll('.dshgb-flow-node').length).toBeGreaterThan(0)
-  expect(document.body.textContent).toContain('手机号×2')
+  expect(document.body.textContent).toContain('手机号 ×2')
 })
 
 it('skips the seam fetch when host observation is off', async () => {
@@ -243,7 +269,7 @@ it('treats every seam observation as a bypass, by construction', async () => {
   expect(document.body.textContent).toContain('138****8000')
   expect(document.body.textContent).toContain('有内容绕过了输入框')
   // The workflow shows the step; the alert above it is what marks it a bypass.
-  expect(document.body.textContent).toContain('用户消息')
+  expect(document.body.textContent).toContain('你发出的消息')
 })
 
 it('warns about a seam with no matching redaction', async () => {
@@ -286,4 +312,84 @@ it('unfolds a step detail under its row when the step is clicked', async () => {
   expect(document.body.textContent).toContain('手机号×2')
   fireEvent.click(node)
   expect(document.querySelector('.dshgb-flow-detail')).toBeNull()
+})
+
+// ---------------------------------------------------------------------------
+// Summary-first flow: turn cards, category filter and the by-category report
+// ---------------------------------------------------------------------------
+
+const T0 = 1700000000000
+
+async function renderFlow(observations: unknown[]): Promise<void> {
+  const { client } = fakeSeams(() => observations)
+  render(
+    <PrivacyView sessionId="s1" t={t} records={createRecordStore(null)} seams={client} store={createSettingsStore(null)} />,
+  )
+  await act(async () => {
+    await Promise.resolve()
+  })
+}
+
+it('shows a summary first and one collapsible card per turn, newest first', async () => {
+  await renderFlow([
+    { at: T0, turn: 1, seam: 'llm', kind: 'user', counts: { phone: 1 }, total: 1 },
+    { at: T0 + 1000, turn: 1, seam: 'llm', kind: 'assistant', counts: { phone: 1 }, total: 1 },
+    { at: T0 + 2000, turn: 2, seam: 'llm', kind: 'user', counts: { email: 1 }, total: 1 },
+  ])
+  expect(document.querySelector('.dshgb-flow-bignum')?.textContent).toBe('3')
+  expect(document.querySelector('.dshgb-flow-sumtitle')?.textContent).toContain('3 个环节')
+  const lanes = [...document.querySelectorAll('.dshgb-flow-lane')]
+  expect(lanes.length).toBe(2)
+  expect(lanes[0]?.querySelector('.dshgb-flow-lanename')?.textContent).toBe('第 2 轮')
+  expect(lanes[0]?.getAttribute('data-open')).toBe('true')
+  expect(lanes[1]?.getAttribute('data-open')).toBe('false')
+  // Only the newest turn's steps are on screen until the older card is opened.
+  expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(1)
+  fireEvent.click(lanes[1]!.querySelector('.dshgb-flow-lanehead')!)
+  expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(3)
+})
+
+it('filters the timeline by category and can return to all', async () => {
+  await renderFlow([
+    { at: T0, turn: 1, seam: 'llm', kind: 'user', counts: { phone: 1 }, total: 1 },
+    { at: T0 + 1000, turn: 2, seam: 'llm', kind: 'user', counts: { email: 1 }, total: 1 },
+  ])
+  const chips = [...document.querySelectorAll('.dshgb-flow-filter')] as HTMLButtonElement[]
+  const emailChip = chips.find((chip) => chip.textContent?.includes('邮箱'))!
+  fireEvent.click(emailChip)
+  expect(emailChip.getAttribute('aria-pressed')).toBe('true')
+  expect(document.querySelectorAll('.dshgb-flow-lane').length).toBe(1)
+  expect(document.querySelector('.dshgb-flow-lanename')?.textContent).toBe('第 2 轮')
+  expect(document.querySelector('.dshgb-flow-turnbar')?.textContent).toContain('含「邮箱」的环节 · 1 轮')
+  const allChip = chips.find((chip) => chip.textContent?.includes('全部'))!
+  fireEvent.click(allChip)
+  expect(document.querySelectorAll('.dshgb-flow-lane').length).toBe(2)
+})
+
+it('expands every turn at once and folds them all again', async () => {
+  await renderFlow([
+    { at: T0, turn: 1, seam: 'llm', kind: 'user', counts: { phone: 1 }, total: 1 },
+    { at: T0 + 1000, turn: 2, seam: 'llm', kind: 'user', counts: { email: 1 }, total: 1 },
+  ])
+  expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(1)
+  fireEvent.click(screen.getByRole('button', { name: '全部展开' }))
+  expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(2)
+  fireEvent.click(screen.getByRole('button', { name: '全部收起' }))
+  expect(document.querySelectorAll('.dshgb-flow-node').length).toBe(0)
+})
+
+it('offers a by-category report with the largest category open first', async () => {
+  await renderFlow([
+    { at: T0, turn: 1, seam: 'llm', kind: 'user', counts: { phone: 2, email: 1 }, total: 3 },
+    { at: T0 + 1000, turn: 2, seam: 'llm', kind: 'assistant', counts: { phone: 1 }, total: 1 },
+  ])
+  fireEvent.click(screen.getByRole('tab', { name: '按类别' }))
+  const blocks = [...document.querySelectorAll('.dshgb-flow-catblock')]
+  expect(blocks.length).toBe(2)
+  expect(blocks[0]?.querySelector('.dshgb-flow-catname')?.textContent).toBe('手机号')
+  expect(blocks[0]?.getAttribute('data-open')).toBe('true')
+  expect(blocks[1]?.getAttribute('data-open')).toBe('false')
+  expect(blocks[0]?.querySelectorAll('.dshgb-flow-catrow').length).toBe(2)
+  fireEvent.click(blocks[1]!.querySelector('.dshgb-flow-cathead')!)
+  expect(blocks[1]?.querySelectorAll('.dshgb-flow-catrow').length).toBe(1)
 })
