@@ -1,84 +1,132 @@
 # dsh-glassgate
 
-**A glass gateway for DSH** — visible at the composer, caught before the wire.
+**Sensitive-data protection for DeepSeek Harness** — visible, item-by-item redaction of the draft, plus automatic redaction before anything leaves the machine.
 
-One package that merges two upstreams:
+Two layers in one package, one Cordis entry, one install:
 
-- **dsh-glassbox 0.3.13** — local detection in the draft, per-item confirm, one-click placeholders, undo, masked records only.
-- **dsh-privacy-gateway 0.8.4** — automatic redaction before the request leaves the machine (dispatcher / stream), restorable placeholders from an in-memory value table, egress guards and a tool guard.
+- **Composer layer (glassbox)**: identifies sensitive data in your draft locally, lists every hit, and replaces what you confirm with a placeholder or a mask; only masks are recorded.
+- **Egress layer (gateway)**: automatically redacts the request before it leaves the machine and restores the placeholders it wrote in the reply; also outbound egress redaction and a tool guard.
 
-Upstreams: <https://github.com/Seramys/dsh-glassbox> and <https://github.com/xbzbing/dsh-privacy-gateway>.
-
-Chinese documentation with the full configuration table: [README.md](README.md).
+Built on two upstream projects: [dsh-glassbox](https://github.com/Seramys/dsh-glassbox) and [dsh-privacy-gateway](https://github.com/xbzbing/dsh-privacy-gateway). Chinese documentation: [README.md](README.md).
 
 ## Install
 
 ```bash
 dsh plugin --profile <profile> add dsh-glassgate
-# or a local tarball
-dsh plugin --profile <profile> add ./dsh-glassgate-1.0.0.tgz
 ```
 
-Restart DSH completely (on desktop, quit from the tray) after installing so the client bundle is loaded. `cordis.patch.yml` inserts one row with `id: dsh-glassgate`.
+Restart DSH completely (on desktop, quit from the tray) after installing so the client bundle is loaded.
 
-- Sidebar **DSHG**: overview / records / data flow / dictionary / settings.
-- One session tab **Privacy**: the glassbox privacy view, with the gateway statistics card underneath.
-- The plugin manager's **dsh-glassgate config** page: gateway configuration (Cordis config, hot-editable).
-- `/privacy` command kept.
+## Entry points
+
+| Where | What |
+|---|---|
+| Sidebar **Glassgate** | Overview / Records / Data flow / Dictionary / Settings / Feedback |
+| Session tab **Privacy** | This session's redaction actions and egress statistics |
+| Composer detection bar | Lists each hit: view, ignore, redact selected (or one), undo, copy redacted draft |
+| Plugin manager config page | Cordis configuration for the gateway |
+| `/privacy` command | Same as the session Privacy tab |
 
 ## How the two layers work together
 
-| | Composer (glassbox) | Egress (gateway) |
+| | Composer layer (glassbox) | Egress layer (gateway) |
 |---|---|---|
-| Trigger | you tick items and press "redact" | automatic |
-| Scope | the current draft | final request body (dispatcher) / structured text before serialization (stream), egressHosts one-way egress, tool guard |
-| Placeholder | `【手机号】`, `【手机号1】`, `【手机号：备注】` | `⟦DSH_REDACTED:KIND_hash⟧` |
-| Restore | **never** (one-way) | in-memory value table; `restoreLog` is `true` in `cordis.patch.yml`, so gateway-masked values come back in replies |
+| Trigger | you tick items and press "Redact" | automatic |
+| Scope | the current draft | final request body (`dispatcher`) or structured text before serialization (`stream`), outbound egress, tool guard |
+| Placeholder | `【手机号】`, `【邮箱】`, `【API Key】`, `【自定义：备注】` … or a mask such as `138****8000` | `⟦DSH_REDACTED:KIND_hash⟧`; egress uses an `EGRESS_REDACTED` marker and keeps no value table |
+| Restore | never (one-way) | from an in-memory value table, restored in replies |
 
-Rules fixed with the user on 2026-12-18:
+Three rules:
 
 1. Composer placeholders are not restorable — what you see is what is sent.
-2. The gateway's automatic layer is restorable — only placeholders the gateway itself wrote.
-3. Already-redacted text is not redacted again (`【手机号】`, `138****8000`, `a***@example.com` pass through untouched and are not restored).
+2. The gateway restores only placeholders it wrote itself.
+3. Already-redacted text (placeholders, masks) is not redacted again and not restored.
 
-`test/glassbox-interop.test.ts` covers all three across the two layers.
+The cross-layer behaviour is covered by `test/glassbox-interop.test.ts`.
 
-## Unified rule set (M3)
+## Detection
 
-- The gateway's own rules remain the backbone of the automatic layer (phone, email, ID card, bank card, API key, secret, PEM, connection strings — with all the gateway's exclusion logic).
-- The glassbox detector is a complementary finder inside the gateway `Masker` (`src/gateway/redact/glassbox.ts`) for the categories the gateway has no own rule for: **crypto addresses**, **network addresses** (IPv4/IPv6/MAC), **other identity documents**. All rule-level hits of those categories take part, mapped to gateway kinds `CRYPTO` / `NETWORK` / `IDENTITY`, so placeholders, records, audit and restore share one value table and `KNOWN_KINDS`.
-- The gate is the one shared 13-category grid (`composer.categories`). `src/shared/categories.ts` maps a gateway kind back to its category (`kindCategory`) and derives the legacy `secrets` / `personal` readouts (`sideEnabled`); `identity` is a personal-data category, `crypto` / `network` are secret categories.
-- Glassbox's phone / email / idcard / bankcard / apikey / secret / pem / dsn rules are not part of the gateway automatic layer (the gateway's own rules are more precise there; enabling them all broke 37 gateway exclusion tests). The composer layer still uses all 282 glassbox rules.
+13 categories: phone, ID card, bank card, crypto address, custom terms, email, IP / MAC, other identity documents, API key, secret, PEM private key, connection string, suspected secret.
 
-## Known gaps
+- **Composer layer**: 282 local deterministic rules (hand-written plus vendor signatures ported from gitleaks); every hit carries a rule name and confidence. See [docs/rules.md](docs/rules.md) for the rule library layout.
+- **Egress layer**: the gateway's own rules are the backbone (phone, email, ID documents, bank card, API key, secret, PEM, connection string, with its exclusion logic) and it also uses the glassbox finders for crypto addresses, network addresses and other identity documents. The category switches are shared by both layers.
+- **False-positive guards**: boundary checks, checksums and Luhn, digest/placeholder exclusion. High-entropy strings are only hinted by default (strict mode optional); a wrong hit can still be ignored for the current draft.
+- No semantic detection (names, addresses, company names); add such fixed terms through the custom dictionary.
 
-- Records are still written to two separate stores (composer: localStorage `dshgb.records.v1`; gateway: daily JSONL on the host). The one read model and timeline are the merged view; neither store rewrites the other. `keepDays` / `keepRecords` apply to both, and the gateway's on-disk total is also bounded by `keepMegabytes`.
-- The glassbox layer never replaces or blocks on its own; you press the button.
-- No semantic detection (names, addresses, company names).
-- Windows: 7 gateway tests fail for upstream environment reasons (POSIX `chmod` permission bits, git newline handling), not regressions.
+## Settings
 
-## Settings and records (M2)
+The **Settings** page holds the general controls:
 
-- One Cordis config and one settings page (2026-12-19): DSHG → Settings draws only the general controls — the glassbox composer settings (enabled, 13 categories, style, numberPlaceholders, highEntropy) and the gateway's protection switches, replace & restore and advanced fields. The rest of the gateway's 15 page fields sits next to what it configures: the **Records** tab carries the shared record mode, `keepDays` / `recordContext` / `vendorView` and the clear button; the **Data flow** tab carries `hostObserve` and the egress controls (`egressHosts` / `egressPersonal` / `egressNonJson`); the **Dictionary** tab owns the one shared dictionary. It no longer embeds the gateway `ConfigSection`; every gateway control still uses the shared `useGatewayConfig` hook (settings mirror, write queue, risk confirmation) and the glassbox control styles. The 13-category grid is the only one: one toggle gates both the pre-send scan and the gateway's automatic masking. The old `allow` allowlist has been removed — there are no pass-through exceptions; `egressPersonal` now defaults to `true`. Legacy `secrets` / `personal` are read only from old configs that have no `categories`; they are no longer shown.
-- The old localStorage snapshot (`dshgb.settings.v1`) is migrated into the config on first bind and removed; an existing `composer` section is never overwritten. Without a settings form the store falls back to localStorage.
-- One dictionary for both layers: `composer.dictionary` (`[{ value, category, note, replacement?, replacementText? }]`, volatile, hot-editable, shared across browsers). **DSHG → Dictionary** edits write it directly, and the gateway host merges those words into its `words` list (deduplicated, TERM rule). Each entry may override the global replace style: `replacement: 'placeholder' | 'mask' | 'custom'`, with `replacementText` for `custom`. The old localStorage dictionary (`dshgb.dictionary.v1`) is migrated on first bind and removed (an existing config dictionary is never overwritten); the legacy `words` field is still read from Cordis config but hidden from the config page.
-- Record mode is one three-way choice: persist writes `composer.records=persist` and `record=true`; this-session writes `session` + `record=false`; off writes `off` + `record=false`. If a hand-edited config has the two fields out of step, the page shows the more conservative level and says so. Turning gateway recording down goes through the gateway risk confirmation first; the composer setting is written only after it lands.
-- Records: `src/shared/privacyRecord.ts` defines the one read model (`PrivacyRecord`) for both layers. DSHG → Records defaults to "All": composer and gateway records merged by time, newest first. "Composer" / "Gateway" show one layer alone (the gateway pane still carries the outbound inventory).
-- Retention is one policy from Cordis config: `keepDays` (default 30) and `keepRecords` (default 500). Composer records in localStorage are pruned with the same values on every read/write (replacing the old 200 per-session / 30 sessions caps); the gateway deletes day files by `keepDays` and keeps `keepRecords` in memory.
-- "Clear records" in Settings asks for a second click, then clears glassbox records and calls the gateway `reset` RPC; a failure is shown.
+- **Sensitive-data protection**: enable pre-send redaction, enable egress redaction.
+- **Categories**: 13 switches that gate both layers at once.
+- **Replace style**: mask / placeholder with live preview; numbered placeholders for repeated categories.
+- **Replace & restore**: same-shape fake values (`shape`), redact key names (`maskKeys`), restore in display/logs (`restoreLog`), tool guard (`toolGuard`).
+- **Advanced**: high-entropy detection (off / hint / strict), interception mode (`dispatcher` / `stream`), excluded providers, show session Privacy tab.
+- **About**: current version, install kind, package name, check for updates; plus language.
+
+The rest of the settings live at the bottom of the page they belong to:
+
+- **Records**: record mode (off / this session only / persist), retention days (`keepDays`, default 30), record context (`recordContext`), vendor view (`vendorView`), clear records.
+- **Data flow**: host-side observation (`hostObserve`, on by default); egress redaction `egressHosts` / `egressPersonal` (on by default) / `egressNonJson` (default `block`).
+- **Dictionary**: the dictionary shared by both layers.
+
+Configuration lives in Cordis config and is hot-editable.
+
+## Records
+
+- The composer layer writes to local `localStorage`; the egress layer writes daily JSONL on the host (HMAC). Only categories, time, rules and masked previews/placeholders are kept — never the original text.
+- The **Records** page merges both layers into one timeline (source: All / Pre-send / Egress) with category and session-scope filters; the list loads in batches of 20 ("Show more").
+- Retention is shared: `keepDays` 30 days and `keepRecords` 500 entries; the gateway's on-disk total is also bounded by `keepMegabytes` (default 100).
+- "Clear records" needs a second click and clears both layers.
+
+## Data flow
+
+- Shows, for every step observed on the host (your message, tool call, tool result, assistant reply, context, system prompt), which categories hit and how many; no original text.
+- A summary at the top (how many items, in how many steps) is followed by per-turn cards, collapsed by default; filter by category, toggle all with "Expand all / Collapse all", and a floating "Quick collapse" button appears while any card is open.
+- Two views: by time and by category.
+
+## Dictionary
+
+- One dictionary shared by the composer layer and the egress layer, stored in `composer.dictionary`.
+- Each entry: value, category, note, and replacement (inherit global / placeholder / mask / custom text).
+- Import / export as JSON.
+
+## Updates
+
+The plugin checks npm for a newer version itself. When one exists, an "↑ Update" button appears at the top right of the Glassgate page; **Settings → About** also checks for updates and shows the current version, install kind and package name.
+
+## Compatibility
+
+- Node `>=24.22.3`
+- DSH `>=0.2.2-rc.1`
+- Runtime dependency: `undici@8.12.4`. React and Cordis are provided by the host.
+
+## Known limits
+
+- The two layers store records separately; the merge happens only in the read model and UI.
+- The composer layer never replaces or blocks on its own; you press the button.
+- No semantic detection; high-entropy strings are only hinted by default; very large drafts (>512KB) are not scanned automatically.
+- Composer placeholders are one-way; gateway restore relies on an in-memory value table and is lost on restart.
 
 ## Development
 
 ```bash
 npm ci
-npm run test:box       # vitest, 232
-npm run test:gateway   # node --test, 727 (720 pass, 7 Windows-environment failures)
+npm run test:box       # vitest: detection, replace, components, pages
+npm run test:gateway   # node --test: gateway and cross-layer
+npm test
 npm run typecheck
 npm run build          # lib/index.js (host) + lib/client.js (client)
 ```
 
-Requires Node `>=24.22.3` and DSH `>=0.2.2-rc.1`. Runtime dependency: `undici@8.12.4`.
+Layout:
+
+- `src/client/`: glassbox detectors, UI, store, the Glassgate page.
+- `src/gateway/`: gateway engine, dispatcher / stream, egress redaction, tool guard, records.
+- `src/gateway/redact/glassbox.ts`: the glassbox detector as a complementary finder inside the gateway.
+- `src/shared/`: categories, dictionary and the records read model shared by both layers.
+- `docs/rules.md`: rule library layout; `docs/gateway/adr/`: gateway architecture decisions.
 
 ## License
 
-MIT. Upstream licenses: `LICENSE`, `LICENSE-privacy-gateway`, `THIRD-PARTY-NOTICES.md`.
+MIT. Includes upstream licenses: `LICENSE`, `LICENSE-privacy-gateway`, `THIRD-PARTY-NOTICES.md` (with the gitleaks rule attribution). Logos and brand assets belong to their original authors.
