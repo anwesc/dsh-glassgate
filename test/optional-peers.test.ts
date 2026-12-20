@@ -83,13 +83,15 @@ test('the host-shared packages are optional peers, so pnpm nests no private copy
  * evaluates the range with `includePrerelease`. The range is deliberately open
  * above the floor: the 0.3 prereleases, 0.3 final and later lines all pass the
  * gate. The cost is that an untested host loads and can fail at run time; the
- * floor is the only bound the host enforces before loading.
+ * floor is the only bound the host enforces before loading. The floor is the
+ * running host this plugin is verified against (DSH 0.3.0-rc.4) and stays open
+ * above it, so 0.3 prereleases, 0.3 final and later lines pass.
  */
 test('the manifest gates the hosts this plugin supports', () => {
   assert.equal(pkg.engines?.node, '>=24.22.3', 'the Node floor is the one DSH 0.3.0 declares for itself')
   const dsh = pkg.engines?.dsh
   assert.ok(dsh !== undefined, 'engines.dsh is the only gate the host reads')
-  assert.equal(dsh, '>=0.2.2-rc.1', 'the floor is the release line the devDependencies pair with, and the range is open above it')
+  assert.equal(dsh, '>=0.3.0-rc.4', 'the floor is the running DSH release this plugin is verified against, and the range is open above it')
 })
 
 /**
