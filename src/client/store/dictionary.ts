@@ -1,8 +1,10 @@
 import {
   DICTIONARY_KEY,
   DICTIONARY_MAX,
+  DICTIONARY_VALUE_MAX,
   normalizeDictionaryCategory,
   sanitizeDictionary,
+  type DictionaryCategory,
   type DictionaryEntry,
   type DictionaryReplacement,
 } from '../../shared/dictionary.ts'
@@ -21,8 +23,11 @@ export {
 
 export type DictionaryStorage = Pick<Storage, 'getItem' | 'setItem'>
 
-/** The per-entry replacement fields a dictionary edit may change. */
+/** The per-entry fields a dictionary edit may change. */
 export interface DictionaryPatch {
+  value?: string
+  category?: DictionaryCategory
+  note?: string
   replacement?: DictionaryReplacement
   replacementText?: string
 }
@@ -38,17 +43,42 @@ function draftEntry(entry: Omit<DictionaryEntry, 'note'> & { note?: string }): D
   }
 }
 
-/** The entry after a replacement patch: an undefined field drops the key (back to the global style). */
+/**
+ * The entry after a patch. An undefined note / replacement field drops the key;
+ * an undefined `value` or `category` leaves that field as it is.
+ */
 function patchedEntry(current: DictionaryEntry, patch: DictionaryPatch): DictionaryEntry {
+  const value = 'value' in patch ? (patch.value ?? '').trim() : current.value
+  const category = patch.category !== undefined ? normalizeDictionaryCategory(patch.category) : current.category
+  const note = 'note' in patch ? patch.note : current.note
   const replacement = 'replacement' in patch ? patch.replacement : current.replacement
   const replacementText = 'replacementText' in patch ? patch.replacementText : current.replacementText
   return {
-    value: current.value,
-    category: current.category,
-    ...(current.note !== undefined ? { note: current.note } : {}),
+    value,
+    category,
+    ...(note !== undefined && note !== '' ? { note } : {}),
     ...(replacement !== undefined ? { replacement } : {}),
     ...(replacementText !== undefined && replacementText !== '' ? { replacementText } : {}),
   }
+}
+
+/**
+ * Applies an update to the entry found by its current value and returns the
+ * next list. Invalid results (empty / over-long / colliding renamed value) are
+ * rejected as a whole so callers never persist a half-valid entry.
+ */
+function editedEntries(
+  entries: readonly DictionaryEntry[],
+  value: string,
+  patch: DictionaryPatch,
+): DictionaryEntry[] | null {
+  const index = entries.findIndex((candidate) => candidate.value === value)
+  if (index < 0) return null
+  const next = patchedEntry(entries[index] as DictionaryEntry, patch)
+  if (next.value.length === 0 || next.value.length > DICTIONARY_VALUE_MAX) return null
+  const key = next.value.toLowerCase()
+  if (entries.some((candidate, i) => i !== index && candidate.value.toLowerCase() === key)) return null
+  return entries.map((candidate, i) => (i === index ? next : candidate))
 }
 
 /**
@@ -100,7 +130,7 @@ function createLocalDictionaryStore(storage: DictionaryStorage | null): Dictiona
     },
     add(entry: Omit<DictionaryEntry, 'note'> & { note?: string }): boolean {
       const value = entry.value.trim()
-      if (value.length === 0 || value.length > 200) return false
+      if (value.length === 0 || value.length > DICTIONARY_VALUE_MAX) return false
       if (entries.some((candidate) => candidate.value.toLowerCase() === value.toLowerCase())) return false
       const next: DictionaryEntry = draftEntry(entry)
       entries = sanitizeDictionary([...entries, next].slice(-DICTIONARY_MAX))
@@ -109,10 +139,9 @@ function createLocalDictionaryStore(storage: DictionaryStorage | null): Dictiona
       return true
     },
     update(value: string, patch: DictionaryPatch): boolean {
-      const index = entries.findIndex((candidate) => candidate.value === value)
-      if (index < 0) return false
-      const current = entries[index] as DictionaryEntry
-      entries = entries.map((candidate, i) => (i === index ? patchedEntry(current, patch) : candidate))
+      const next = editedEntries(entries, value, patch)
+      if (next === null) return false
+      entries = next
       persist()
       announce()
       return true
@@ -174,17 +203,16 @@ function createConfigDictionaryStore(settings: DictionarySettings): DictionarySt
     },
     add(entry: Omit<DictionaryEntry, 'note'> & { note?: string }): boolean {
       const value = entry.value.trim()
-      if (value.length === 0 || value.length > 200) return false
+      if (value.length === 0 || value.length > DICTIONARY_VALUE_MAX) return false
       if (entries.some((candidate) => candidate.value.toLowerCase() === value.toLowerCase())) return false
       const next: DictionaryEntry = draftEntry(entry)
       write([...entries, next].slice(-DICTIONARY_MAX))
       return true
     },
     update(value: string, patch: DictionaryPatch): boolean {
-      const index = entries.findIndex((candidate) => candidate.value === value)
-      if (index < 0) return false
-      const current = entries[index] as DictionaryEntry
-      write(entries.map((candidate, i) => (i === index ? patchedEntry(current, patch) : candidate)))
+      const next = editedEntries(entries, value, patch)
+      if (next === null) return false
+      write(next)
       return true
     },
     remove(value: string): void {

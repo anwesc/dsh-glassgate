@@ -3,6 +3,7 @@ import {
   createDictionaryStore,
   DICTIONARY_KEY,
   DICTIONARY_MAX,
+  DICTIONARY_VALUE_MAX,
 } from '../../src/client/store/dictionary.ts'
 
 function memoryStorage(): Pick<Storage, 'getItem' | 'setItem'> & { map: Map<string, string> } {
@@ -111,4 +112,38 @@ it('drops a malformed replacement on import', () => {
   expect(store.get()).toEqual([
     { value: 'keep', category: 'dictionary', replacement: 'custom', replacementText: '替换' },
   ])
+})
+
+it('updates every editable field, including a rename and cleared optionals', () => {
+  const store = createDictionaryStore(null)
+  store.add({ value: 'Project X', category: 'dictionary' })
+  expect(store.update('Project X', {
+    value: '  Project Y  ',
+    category: 'identity',
+    note: '公司名',
+    replacement: 'custom',
+    replacementText: '某项目',
+  })).toBe(true)
+  expect(store.get()).toEqual([
+    { value: 'Project Y', category: 'identity', note: '公司名', replacement: 'custom', replacementText: '某项目' },
+  ])
+
+  expect(store.update('Project Y', { note: undefined, replacement: undefined, replacementText: undefined })).toBe(true)
+  expect(store.get()).toEqual([{ value: 'Project Y', category: 'identity' }])
+})
+
+it('rejects invalid or colliding renames without changing the list', () => {
+  const store = createDictionaryStore(null)
+  store.add({ value: 'Alpha', category: 'dictionary' })
+  store.add({ value: 'Beta', category: 'dictionary' })
+
+  expect(store.update('Alpha', { value: '  ' })).toBe(false)
+  expect(store.update('Alpha', { value: 'x'.repeat(DICTIONARY_VALUE_MAX + 1) })).toBe(false)
+  expect(store.update('Alpha', { value: 'BETA' })).toBe(false)
+  expect(store.update('missing', { value: 'Gamma' })).toBe(false)
+  expect(store.get().map((entry) => entry.value)).toEqual(['Alpha', 'Beta'])
+
+  // Changing only case is not a collision with itself.
+  expect(store.update('Alpha', { value: 'alpha' })).toBe(true)
+  expect(store.get().map((entry) => entry.value)).toEqual(['alpha', 'Beta'])
 })

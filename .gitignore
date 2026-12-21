@@ -5,3 +5,4 @@ lib/*.map
 .smoke/
 .cache/
 .flow-demo.*
+.scratch/
