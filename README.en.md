@@ -82,7 +82,7 @@ Configuration lives in Cordis config and is hot-editable.
 ## Data flow
 
 - Shows, for every step observed on the host (your message, tool call, tool result, assistant reply, context, system prompt), which categories hit and how many; no original text.
-- A summary at the top (how many items, in how many steps) is followed by per-turn cards, collapsed by default; filter by category, toggle all with "Expand all / Collapse all", and a floating "Quick collapse" button appears while any card is open.
+- A summary at the top (how many items, in how many steps) is followed by per-turn cards, collapsed by default; filter by category, toggle all with "Expand all / Collapse all", and a "Quick collapse" button sticks to the bottom-right of the flow card while any card is open, so it stays inside the report and never covers the sidebar.
 - Two views: by time and by category.
 
 ## Dictionary

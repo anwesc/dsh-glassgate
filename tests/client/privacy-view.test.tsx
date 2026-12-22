@@ -415,7 +415,7 @@ it('offers a by-category report with the largest category first, all folded', as
   expect(blocks[0]?.getAttribute('data-open')).toBe('false')
 })
 
-it('floats a quick-collapse button only while something is open, and folds it all in one click', async () => {
+it('shows a quick-collapse button inside the flow only while something is open, and folds it all in one click', async () => {
   await renderFlow([
     { at: T0, turn: 1, seam: 'llm', kind: 'user', counts: { phone: 1 }, total: 1 },
     { at: T0 + 1000, turn: 2, seam: 'llm', kind: 'assistant', counts: { email: 1 }, total: 1 },
@@ -424,6 +424,9 @@ it('floats a quick-collapse button only while something is open, and folds it al
   fireEvent.click(document.querySelectorAll('.dshgb-flow-lanehead')[0]!)
   expect(document.querySelector('.dshgb-flow-float')).not.toBeNull()
   expect(screen.getByRole('button', { name: '快速收起' })).toBeTruthy()
+  // It must live inside the flow card: sticky positioning is bounded by this
+  // ancestor, while a child of some other host would escape the card.
+  expect(document.querySelector('.dshgb-flow > .dshgb-flow-float')).not.toBeNull()
   // Open a step's detail under the turn as well; one click must fold both.
   fireEvent.click(document.querySelector('.dshgb-flow-node')!)
   expect(document.querySelector('.dshgb-flow-detail')).not.toBeNull()

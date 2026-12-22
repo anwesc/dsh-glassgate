@@ -117,8 +117,9 @@ const SILENCE_MS = 90_000
  *   the detail (time, turn, status, share).
  * - "By category": the report the other way round — which categories appeared,
  *   how many items each, and on which steps. All groups start closed.
- * - Whenever anything is open, a floating button at the bottom-right collapses
- *   every turn, step detail and category again in one click.
+ * - Whenever anything is open, a sticky button at the flow's bottom-right
+ *   collapses every turn, step detail and category again in one click without
+ *   scrolling back up — and it stays inside the report, off the host sidebar.
  */
 export function PrivacyFlow({ observations, t, showHead = true }: PrivacyFlowProps): JSX.Element | null {
   const [view, setView] = useState<'time' | 'category'>('time')
