@@ -125,14 +125,52 @@ export function ruleSpans(r: Rule, s: string, lower: () => string, view?: Decode
   return out
 }
 
-/** Where s has one of the user's words, as written: a plain substring match, no word boundary or case folding (magpie `Options.Words` with both off). */
+/** Separators a word is written with: 星海 支付 / 星海-支付 / XinghaiPay / xinghai_pay are one word. */
+const WORD_GAP = /[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\-_./\\·・•]/
+
+/** Fold `s` for word matching: drop gap characters, NFKC and lower-case; keep where each folded code point came from. */
+function foldTerm(s: string): { text: string; from: number[]; to: number[] } {
+  const chars: string[] = []
+  const from: number[] = []
+  const to: number[] = []
+  let i = 0
+  for (const cp of s) {
+    const start = i
+    i += cp.length
+    if (WORD_GAP.test(cp)) continue
+    for (const ch of cp.normalize('NFKC').toLowerCase()) {
+      chars.push(ch)
+      from.push(start)
+      to.push(i)
+    }
+  }
+  return { text: chars.join(''), from, to }
+}
+
+/**
+ * Where s has one of the user's words: case-folded (NFKC) and across the
+ * separators it is written with, so 星海-支付, 星海 支付, XinghaiPay and
+ * xinghai_pay all match the word 星海支付 / Xinghai Pay. Still a literal match
+ * with no word boundary. A variant carries `term` (the dictionary word) so it
+ * gets that word's placeholder and comes back as the word as written.
+ */
 export function wordSpans(s: string, words: readonly string[]): Found[] {
   const out: Found[] = []
+  let folded: ReturnType<typeof foldTerm> | undefined
   for (const raw of words) {
     const w = raw.trim()
-    if (w.length < 2) continue
-    for (let i = s.indexOf(w); i >= 0; i = s.indexOf(w, i + w.length)) {
-      out.push({ start: i, end: i + w.length, kind: 'TERM', by: 'word' })
+    const word = foldTerm(w)
+    if (word.text.length < 2) continue
+    folded ??= foldTerm(s)
+    if (folded.text.length === 0) continue
+    for (let at = folded.text.indexOf(word.text); at >= 0; at = folded.text.indexOf(word.text, at + word.text.length)) {
+      out.push({
+        start: folded.from[at] as number,
+        end: folded.to[at + word.text.length - 1] as number,
+        kind: 'TERM',
+        by: 'word',
+        term: w,
+      })
     }
   }
   return out

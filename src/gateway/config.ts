@@ -6,6 +6,7 @@ import type Schema from '@deepseek-ai/schemastery'
 
 import { bestEffort } from './besteffort.ts'
 import { normalizeEgressHost, splitEgressHosts } from './egress/host.ts'
+import { DEFAULT_ALLOW_HOSTS } from './redact/guard.ts'
 import { sanitizeDictionary, type DictionaryEntry } from '../shared/dictionary.ts'
 import { categoriesFromSwitches, DEFAULT_CATEGORIES, readCategories, sideEnabled, type PrivacyCategory } from '../shared/categories.ts'
 
@@ -128,6 +129,12 @@ export interface PrivacyGatewayConfig {
    * leaves the placeholders in those arguments (docs/adr/0014).
    */
   toolGuard?: ToolGuard
+  /**
+   * Hosts a toolGuard hit may name and still be restored: an exact host name,
+   * `*.suffix`, or an IPv4 CIDR (docs/adr/0014). Defaults to the private IPv4
+   * ranges, so intranet tool calls are not blocked as off-machine egress.
+   */
+  allowHosts?: string[]
   /** A secret goes as a made-up key of its own form (same prefix, length, kinds of character) instead of a placeholder, where it can (docs/adr/0015). */
   shape?: boolean
   /**
@@ -246,6 +253,7 @@ function settingsSchema(Schema: SchemaFactory): ConfigSchema {
     words: Schema.array(Schema.string()).default([]).volatile(),
     actions: Schema.dict(Schema.union(['mask', 'warn', 'block'] as const)).default({}),
     toolGuard: Schema.union(['off', 'warn', 'block'] as const).default('off').volatile(),
+    allowHosts: Schema.array(Schema.string()).default([...DEFAULT_ALLOW_HOSTS]),
     shape: Schema.boolean().default(false).volatile(),
     restoreLog: Schema.boolean().default(false).volatile(),
     maskKeys: Schema.boolean().default(true).volatile(),
@@ -342,6 +350,7 @@ export const defaults: ResolvedConfig = {
   personal: true,
   actions: {},
   toolGuard: 'off',
+  allowHosts: [...DEFAULT_ALLOW_HOSTS],
   shape: false,
   restoreLog: false,
   maskKeys: true,
@@ -415,6 +424,7 @@ export function resolveConfig(config: PrivacyGatewayConfig = {}): ResolvedConfig
     personal: sideEnabled(categories, 'personal'),
     actions: actions(c.actions),
     toolGuard: c.toolGuard === 'warn' || c.toolGuard === 'block' ? c.toolGuard : 'off',
+    allowHosts: strings(c.allowHosts, defaults.allowHosts),
     shape: bool(c.shape, defaults.shape),
     restoreLog: bool(c.restoreLog, defaults.restoreLog),
     maskKeys: bool(c.maskKeys, defaults.maskKeys),

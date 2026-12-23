@@ -17,6 +17,8 @@ export interface Found {
   bare?: boolean
   /** The field naming a multiline scalar, used only by identifier exclusions. */
   field?: string
+  /** For a word match: the user's dictionary word a case/separator variant stands for. */
+  term?: string
 }
 
 export type Finder = 'rule' | 'word' | 'known' | 'cookie'

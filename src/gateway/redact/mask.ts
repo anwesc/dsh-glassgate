@@ -644,7 +644,7 @@ export class Masker {
       if (f.start < next) continue
       next = f.end
       const written = raw.slice(f.start, f.end)
-      const v = escaped ? unescaped(written) : written
+      const v = f.term ?? (escaped ? unescaped(written) : written)
       const action = o.actions?.[f.kind]
       const h = hint(f.kind, v, PERSONAL_KINDS.has(f.kind))
       if (action !== undefined) {

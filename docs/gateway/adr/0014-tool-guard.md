@@ -37,3 +37,12 @@ ADR-0009 对 R15（还原变成外带通道）只做了第 ① 档：工具调�
 ## 更新（2026-11-27）
 
 `exfil` 的判定与处置不变，但记录与界面把它读成「外带风险命中」：它是工具参数里同时出现可还原值外部 host 的命中数，不是已执行的工具数，也不是已发生的网络发送；无法可靠关联到具体调用时只写「工具参数组」。见 [ADR-0039](0039-record-traceability.md)。
+
+## 补充（2026-12-23）：放行 host 的 `allowHosts`
+
+实测中 `block` 会把内网 wiki、内网 API 和合法外链查询一起拦下（2026-12-23 canary）：`isLocalHost` 只认 loopback，内网 host 也算“本机以外”。现在 toolGuard 另有 `allowHosts`（`string[]`，在 `cordis.patch.yml` 配）：
+
+- 条目可以是精确主机名（`wiki.intranet.example`）、子域通配（`*.intranet.example`，不匹配 apex），或 IPv4 CIDR（如 10.0.0.0/8）。主机名条目带 `:port` 时端口被忽略。IPv6 CIDR 不支持。
+- 判定仍走 `externalHosts(text, allowHosts)`：名单里的 host 不算外带，命中它的工具调用照常还原、不记 `exfil`。
+- **默认值**是私有 IPv4 段 10.0.0.0/8、172.16.0.0/12、192.168.0.0/16，所以内网不再是 block 的误伤对象。要回到“只认本机 loopback”的旧行为，设 `allowHosts: []`。
+- `isLocalHost` 的“本机”判定不变；这是 toolGuard 专属的放行名单，不影响其它路径。

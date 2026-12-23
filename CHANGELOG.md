@@ -1,5 +1,12 @@
 # Changelog
 
+## 未发布
+
+### 新增
+
+- **toolGuard 放行 host**：新增 `allowHosts` 配置（精确主机名、`*.suffix`、IPv4 CIDR），默认放行私有 IPv4 段（10/8、172.16/12、192.168/16），内网工具调用不再被 `block` 误伤；设 `allowHosts: []` 回到只认 loopback 的旧行为。
+- **自定义词条匹配变体归一**：网关 `wordSpans` 现在按 NFKC + 大小写折叠、并忽略空格/`-`/`_`/`.`/`/` 等分隔符匹配，`星海 支付`、`xinghai pay`、`XinghaiPay`、`xinghai_pay` 等写法与词条同一占位符、还原时统一回词条原词；修复前这些变体会原样漏出。
+
 ## 1.0.7 — 2026-12-22
 
 ### 修复

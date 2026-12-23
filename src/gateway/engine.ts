@@ -209,7 +209,7 @@ export class PrivacyEngine implements RedactionEngine {
     this.#auditMasker = this.#maskerFor(config, true)
     this.#egressMasker = this.#egressMaskerFor(config)
     this.#egressAuditMasker = this.#egressAuditMaskerFor(config)
-    this.#restorer = new Restorer(this.#table, config.toolGuard)
+    this.#restorer = new Restorer(this.#table, config.toolGuard, config.allowHosts)
     this.#keepViews = viewsEnabled(config)
     this.#restoreLog = config.restoreLog
     this.#protectEnvBlock = config.protectEnvBlock
@@ -290,7 +290,7 @@ export class PrivacyEngine implements RedactionEngine {
     this.#auditMasker = this.#maskerFor(config, true)
     this.#egressMasker = this.#egressMaskerFor(config)
     this.#egressAuditMasker = this.#egressAuditMaskerFor(config)
-    this.#restorer = new Restorer(this.#table, config.toolGuard)
+    this.#restorer = new Restorer(this.#table, config.toolGuard, config.allowHosts)
     this.#keepViews = viewsEnabled(config)
     this.#restoreLog = config.restoreLog
     this.#protectEnvBlock = config.protectEnvBlock

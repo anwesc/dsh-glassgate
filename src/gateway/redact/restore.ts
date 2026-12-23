@@ -265,10 +265,12 @@ function readable(s: string): { text: string; at: number[] } | undefined {
 export class Restorer {
   readonly #table: ValueTable
   readonly #guard: ToolGuard
+  readonly #allowHosts: readonly string[]
 
-  constructor(table: ValueTable, guard: ToolGuard = 'off') {
+  constructor(table: ValueTable, guard: ToolGuard = 'off', allowHosts: readonly string[] = []) {
     this.#table = table
     this.#guard = guard
+    this.#allowHosts = allowHosts
   }
 
   /**
@@ -411,7 +413,7 @@ export class Restorer {
     if (scratch.restored.size === 0) return false
     // Opaque parameter fields still name destinations, even though their own placeholders are never restored.
     const raw = [...fields.map((field) => field.raw), ...args.keys].join('\n')
-    const hosts = externalHosts(raw + '\n' + restored)
+    const hosts = externalHosts(raw + '\n' + restored, this.#allowHosts)
     if (hosts.length === 0) return false
     if (tally) {
       tally.exfil++
