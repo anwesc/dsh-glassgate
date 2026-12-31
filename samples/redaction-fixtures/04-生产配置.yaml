@@ -1,0 +1,36 @@
+# 合成样例：生产配置（全部为虚构假值，仅用于脱敏验证）
+environment: production
+service:
+  name: xinghai-order-api
+  owner: 星海计划
+server:
+  listen: 0.0.0.0:8443
+  publicUrl: https://api.xinghai.example
+database:
+  primary: postgresql://ledger_writer:J2f7Jl1FNf69DUXMmD@db-primary.xinghai.example:5432/ledger?sslmode=require
+  replica: postgresql://readonly:JxJ9gxR39xU1xkRA@db-replica.xinghai.example:5432/ledger
+cache:
+  url: redis://cache_admin:v6a201qvNRihPbpf@cache.xinghai.example:6380/0
+auth:
+  jwtSecret: QzedMWft0XP9GaQyQUFhgObHHUXP6nFgXCa5wTud19E1
+  adminPassword: "Xh#2026_wTNu7aCz"
+  sessionSecret: "rFOWu0DGgQDYbDa26OF1NuWJYbn3eX9E2nQY"
+  openaiApiKey: sk-T3MEp3YdKk5hClNxtQKJMgB1el6BMB2Xwq9GVHNx2ESH1EGv
+  githubToken: ghp_ofzWOk74GFkobnidzK7VDsPLFmfZ4xl82y5g
+  awsAccessKeyId: AKIA71MB0DMJSMTXK3AO
+  aws_secret_access_key: w6KVy+KNqY84QXZv6DginUJat18MfBnaLFds/U8T=
+  googleApiKey: AIzaxCmMEPwodrnh948ojWLtMB09rvdemMmhJnc
+  tencentSecretId: AKIDNC7kmAtJMuZos5YzkngEWJuYnO0h
+  aliyunAccessKeyId: LTAImDi1ZbBlUwrX1jRU4L1A
+  slackBotToken: xoxb-8030-359689-QvhyzBCj8ROVgUogf8s0mpFW
+notify:
+  feishuWebhook: https://open.feishu.cn/open-apis/bot/v2/hook/cbd6dd4646c8aec3870274b4694d8a87
+  note: 鲸落实验室
+observability:
+  collector: 198.51.100.17
+  exporter: 203.0.113.201
+  internalCache: 10.12.8.31
+  gatewayMac: 02:1a:2b:3c:4d:5e
+  ipv6: 2001:db8:1:2::10
+  project: 海盐回访
+  sampleDbUrl: postgresql://metrics:wcaWmxH9WiaHRb@metrics.xinghai.example:5432/metrics

@@ -1,0 +1,9 @@
+合成样张：高熵令牌（仅用于验证 suspicious / 疑似密钥 提示）
+
+下面两个串由固定随机种子生成，不对应任何真实服务或账号。
+
+X84ix93M3lD9BOAwksdgh4bmVsw1FnD9objrVYPb
+F5fmUEStH6TpGxbZSzha2iw6mUKmQtGVWZ9UD0Wb
+
+说明：发送前层把 highEntropy 设为「提示」时会列出低置信的【疑似密钥】命中，默认不勾选；
+设为「严格」时才默认勾选。网关出网层不跑高熵 finder（见已知边界）。

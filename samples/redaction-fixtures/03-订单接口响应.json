@@ -1,0 +1,51 @@
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "orderId": "XH-20261218-0001",
+    "createdAt": "2026-12-18T09:12:44+08:00",
+    "buyer": {
+      "name": "陈知远",
+      "mobile": "13900001381",
+      "email": "chen.zhiyuan@xinghai.example.cn",
+      "idNumber": "310115199510230126",
+      "bankCard": "62122676414128728",
+      "shippingAddress": "地址：上海市浦东新区望江路66号海栖花园5幢1203室",
+      "remark": "收件人：何一诺；微信号：wanqing_lab；项目：星海计划"
+    },
+    "items": [
+      {
+        "sku": "XH-SKU-001",
+        "title": "桌面收纳盒",
+        "qty": 2,
+        "price": 39.9
+      },
+      {
+        "sku": "XH-SKU-017",
+        "title": "替换滤芯",
+        "qty": 1,
+        "price": 59
+      }
+    ],
+    "payment": {
+      "method": "balance",
+      "transactionId": "PAY-20261218-88",
+      "note": "银行卡：6228487312503859"
+    }
+  },
+  "trace": {
+    "requestId": "req-9f7a6e5d4c3b2a10",
+    "clientIp": "203.0.113.24",
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzdmMtcmVwb3J0cyIsInRlbmFudCI6InhpbmdoYWktZGVtbyIsInJvbGUiOiJhZG1pbiIsImlhdCI6MTc2NjUwMDAwMH0.DGNXAinYXSxVbkqq_ZykPSf856AUQP5GM0IDkPFKSwP",
+    "refreshToken": "SNssclcTVsFpnHgFgjbzMV1eG2Z8nysnLZCUkUN7",
+    "apiKey": "sk-T3MEp3YdKk5hClNxtQKJMgB1el6BMB2Xwq9GVHNx2ESH1EGv",
+    "callbackUrl": "https://api.xinghai.example/v1/orders/callback?access_token=SNssclcTVsFpnHgFgjbzMV1eG2Z8nysnLZCUkUN7&format=json"
+  },
+  "meta": {
+    "service": "xinghai-order-api",
+    "notes": [
+      "联系人：苏晚晴，备用手机：13700001382",
+      "合作伙伴：鲸落实验室"
+    ]
+  }
+}

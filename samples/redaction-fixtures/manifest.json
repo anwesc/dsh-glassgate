@@ -1,0 +1,257 @@
+{
+  "note": "全部数据为虚构测试值，仅用于验证 dsh-glassgate。clientChecked/clientUnchecked 是发送前层（带 dictionary.json、highEntropy=hint）按默认勾选状态分的类别计数；gatewayHits 是出网层 Masker 对整段文件文本的命中数（13 类全开、words 取词典、shape=false、maskKeys=true）。",
+  "dictionaryFile": "dictionary.json",
+  "files": [
+    {
+      "file": "01-客服回访记录.md",
+      "scene": "客服回访记录（Markdown 正文，标签 + 段落）",
+      "clientChecked": {
+        "identity": 7,
+        "phone": 4,
+        "email": 5,
+        "idcard": 1,
+        "bankcard": 2,
+        "dictionary": 4
+      },
+      "clientUnchecked": {},
+      "gatewayHits": 23,
+      "gatewayKinds": {
+        "IDENTITY": 7,
+        "PHONE": 4,
+        "EMAIL": 5,
+        "ID_CARD": 1,
+        "BANK_CARD": 2,
+        "TERM": 4
+      }
+    },
+    {
+      "file": "02-客户名单.csv",
+      "scene": "客户名单（CSV 表格，带引号的备注列）",
+      "clientChecked": {
+        "phone": 5,
+        "idcard": 4,
+        "bankcard": 5,
+        "email": 5,
+        "identity": 11,
+        "dictionary": 3
+      },
+      "clientUnchecked": {},
+      "gatewayHits": 32,
+      "gatewayKinds": {
+        "PHONE": 5,
+        "ID_CARD": 4,
+        "BANK_CARD": 4,
+        "EMAIL": 5,
+        "IDENTITY": 11,
+        "TERM": 3
+      }
+    },
+    {
+      "file": "03-订单接口响应.json",
+      "scene": "订单接口响应（嵌套 JSON，含 token / 回调 URL）",
+      "clientChecked": {
+        "phone": 2,
+        "email": 1,
+        "idcard": 1,
+        "bankcard": 2,
+        "identity": 4,
+        "dictionary": 2,
+        "network": 1,
+        "apikey": 3,
+        "dsn": 1
+      },
+      "clientUnchecked": {},
+      "gatewayHits": 17,
+      "gatewayKinds": {
+        "PHONE": 2,
+        "EMAIL": 1,
+        "ID_CARD": 1,
+        "BANK_CARD": 2,
+        "IDENTITY": 4,
+        "TERM": 2,
+        "NETWORK": 1,
+        "TOKEN": 1,
+        "SECRET": 2,
+        "API_KEY": 1
+      }
+    },
+    {
+      "file": "04-生产配置.yaml",
+      "scene": "生产配置（YAML，连接串 / 各类厂商 Key / 网络地址）",
+      "clientChecked": {
+        "dictionary": 3,
+        "dsn": 2,
+        "email": 3,
+        "secret": 3,
+        "apikey": 8,
+        "network": 2
+      },
+      "clientUnchecked": {
+        "network": 2
+      },
+      "gatewayHits": 22,
+      "gatewayKinds": {
+        "TERM": 3,
+        "PASSWORD": 4,
+        "SECRET": 4,
+        "API_KEY": 7,
+        "NETWORK": 4
+      }
+    },
+    {
+      "file": "05-环境变量.env",
+      "scene": "环境变量（.env，KEY=VALUE）",
+      "clientChecked": {
+        "dictionary": 1,
+        "dsn": 3,
+        "email": 1,
+        "apikey": 10,
+        "secret": 3
+      },
+      "clientUnchecked": {},
+      "gatewayHits": 18,
+      "gatewayKinds": {
+        "TERM": 1,
+        "PASSWORD": 3,
+        "API_KEY": 9,
+        "SECRET": 5
+      }
+    },
+    {
+      "file": "06-网关访问日志.log",
+      "scene": "网关访问日志（纯文本日志，混合头部 / 邮箱 / 卡号）",
+      "clientChecked": {
+        "network": 4,
+        "email": 2,
+        "bankcard": 1,
+        "phone": 3,
+        "dsn": 2,
+        "apikey": 1,
+        "dictionary": 2,
+        "secret": 1
+      },
+      "clientUnchecked": {
+        "network": 2
+      },
+      "gatewayHits": 17,
+      "gatewayKinds": {
+        "NETWORK": 6,
+        "EMAIL": 2,
+        "BANK_CARD": 1,
+        "SECRET": 1,
+        "TOKEN": 1,
+        "TERM": 2,
+        "PASSWORD": 1,
+        "PHONE": 1,
+        "COOKIE": 2
+      }
+    },
+    {
+      "file": "07-结算报表.sql",
+      "scene": "结算报表（SQL INSERT / UPDATE / 注释）",
+      "clientChecked": {
+        "identity": 4,
+        "dictionary": 5,
+        "phone": 4,
+        "idcard": 4,
+        "bankcard": 5,
+        "email": 4
+      },
+      "clientUnchecked": {},
+      "gatewayHits": 26,
+      "gatewayKinds": {
+        "IDENTITY": 4,
+        "TERM": 5,
+        "PHONE": 4,
+        "ID_CARD": 4,
+        "BANK_CARD": 5,
+        "EMAIL": 4
+      }
+    },
+    {
+      "file": "08-客户端代码.ts",
+      "scene": "客户端源码（TS，硬编码假凭据 / 注释）",
+      "clientChecked": {
+        "dictionary": 2,
+        "apikey": 4,
+        "dsn": 2,
+        "phone": 2,
+        "email": 1,
+        "identity": 3,
+        "network": 1
+      },
+      "clientUnchecked": {
+        "crypto": 2
+      },
+      "gatewayHits": 16,
+      "gatewayKinds": {
+        "TERM": 2,
+        "API_KEY": 2,
+        "TOKEN": 1,
+        "CRYPTO": 2,
+        "PASSWORD": 1,
+        "PHONE": 2,
+        "EMAIL": 1,
+        "IDENTITY": 3,
+        "NETWORK": 1,
+        "SECRET": 1
+      }
+    },
+    {
+      "file": "09-证件申请材料.txt",
+      "scene": "证件申请材料（纯文本，身份证 + 多种其它证件）",
+      "clientChecked": {
+        "identity": 6,
+        "phone": 1,
+        "email": 1,
+        "idcard": 1,
+        "dictionary": 1
+      },
+      "clientUnchecked": {
+        "identity": 9
+      },
+      "gatewayHits": 19,
+      "gatewayKinds": {
+        "IDENTITY": 15,
+        "PHONE": 1,
+        "EMAIL": 1,
+        "ID_CARD": 1,
+        "TERM": 1
+      }
+    },
+    {
+      "file": "10-演示私钥.pem",
+      "scene": "PEM 私钥（新生成的 2048 位 RSA 假密钥，仅供检测）",
+      "clientChecked": {
+        "pem": 1
+      },
+      "clientUnchecked": {},
+      "gatewayHits": 1,
+      "gatewayKinds": {
+        "PRIVATE_KEY": 1
+      }
+    },
+    {
+      "file": "11-高熵令牌.txt",
+      "scene": "高熵串（验证 suspicious 提示，默认不勾选）",
+      "clientChecked": {},
+      "clientUnchecked": {
+        "suspicious": 2
+      },
+      "gatewayHits": 0,
+      "gatewayKinds": {}
+    },
+    {
+      "file": "12-边界对照组.txt",
+      "scene": "边界对照（已打码 / 占位符 / 校验位错 / 示例邮箱 / 私网地址）",
+      "clientChecked": {},
+      "clientUnchecked": {
+        "network": 3
+      },
+      "gatewayHits": 3,
+      "gatewayKinds": {
+        "NETWORK": 3
+      }
+    }
+  ]
+}

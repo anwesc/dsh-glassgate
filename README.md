@@ -129,6 +129,7 @@ npm run build          # lib/index.js（host） + lib/client.js（client）
 - `src/gateway/redact/glassbox.ts`：玻璃盒检测器接入网关的互补 finder。
 - `src/shared/`：两层共用的类别、词典与记录读模型。
 - `docs/rules.md`：规则库结构；`docs/gateway/adr/`：网关架构决策记录。
+- `samples/redaction-fixtures/`：12 份带合成敏感信息的脱敏验证样张；`node samples/redaction-fixtures/verify.mjs` 本地校验（见该目录的 `README.md`）。
 
 ## 许可
 

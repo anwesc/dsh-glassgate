@@ -1,0 +1,10 @@
+2026-12-18T09:12:44.231+08:00 INFO  order-api.requests trace=9f7a6e5d client=203.0.113.24 user=lin.xiaoman@xinghai.example.cn method=POST path=/v1/orders status=201 duration=84ms
+2026-12-18T09:12:45.019+08:00 INFO  order-api.payment trace=9f7a6e5d client=198.51.100.17 card=6228487312503859 result=paid
+2026-12-18T09:13:02.140+08:00 WARN  order-api.auth trace=41c0b9aa msg="login failed" account=13700001382 ip=203.0.113.24 attempt=3
+2026-12-18T09:13:07.772+08:00 INFO  order-api.auth trace=41c0b9aa msg="login ok" account=13800001380 ip=192.0.2.87
+2026-12-18T09:14:11.305+08:00 DEBUG order-api.http trace=77aa0031 GET https://api.xinghai.example/v1/export?access_token=SNssclcTVsFpnHgFgjbzMV1eG2Z8nysnLZCUkUN7&format=csv status=200
+2026-12-18T09:14:12.008+08:00 DEBUG order-api.http trace=77aa0031 header="Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzdmMtcmVwb3J0cyIsInRlbmFudCI6InhpbmdoYWktZGVtbyIsInJvbGUiOiJhZG1pbiIsImlhdCI6MTc2NjUwMDAwMH0.DGNXAinYXSxVbkqq_ZykPSf856AUQP5GM0IDkPFKSwP"
+2026-12-18T09:15:00.000+08:00 INFO  order-api.ops trace=ab1288ee mac=02:1a:2b:3c:4d:5e host=192.168.10.24 ipv6=2001:db8::42 project=星海计划
+2026-12-18T09:15:42.510+08:00 ERROR order-api.mail trace=b81bc7f3 recipient=privacy@xinghai.example.cn smtp=smtps://mailer:mvDnvNLB8hCtZ6gT@smtp.xinghai.example:465/outbound retry=2
+2026-12-18T09:16:03.418+08:00 INFO  order-api.audit trace=cc0281de actor=林小满 phone=13500001384 project=鲸落实验室
+2026-12-18T09:16:30.000+08:00 DEBUG order-api.http trace=77aa0031 Cookie: session_id=fab159cb15e361b6da2cf07cea05a598; csrf_token=zpRr8UDgulwOrl4qs5vgWIHR
