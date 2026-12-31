@@ -61,6 +61,7 @@ The **Settings** page holds the general controls:
 - **Categories**: 13 switches that gate both layers at once.
 - **Replace style**: mask / placeholder with live preview; numbered placeholders for repeated categories.
 - **Replace & restore**: same-shape fake values (`shape`), redact key names (`maskKeys`), restore in display/logs (`restoreLog`), tool guard (`toolGuard`).
+- **Requests with images** (`images`): the egress layer scans text only and never reads image content; the default is Allow (mark as not scanned); switch it to Block to stop requests carrying images from being sent.
 - **Advanced**: high-entropy detection (off / hint / strict), interception mode (`dispatcher` / `stream`), excluded providers, show session Privacy tab.
 - **About**: current version, install kind, package name, check for updates; plus language.
 
@@ -76,6 +77,7 @@ Configuration lives in Cordis config and is hot-editable.
 
 - The composer layer writes to local `localStorage`; the egress layer writes daily JSONL on the host (HMAC). Only categories, time, rules and masked previews/placeholders are kept — never the original text.
 - The **Records** page merges both layers into one timeline (source: All / Pre-send / Egress) with category and session-scope filters; the list loads in batches of 20 ("Show more").
+- A request carrying images keeps a record with the `images` count, shown as "image(s) · not scanned"; an images-only request with no text replaced still gets one.
 - Retention is shared: `keepDays` 30 days and `keepRecords` 500 entries; the gateway's on-disk total is also bounded by `keepMegabytes` (default 100).
 - "Clear records" needs a second click and clears both layers.
 
@@ -107,6 +109,7 @@ The plugin checks npm for a newer version itself. When one exists, an "↑ Updat
 - The composer layer never replaces or blocks on its own; you press the button.
 - No semantic detection; high-entropy strings are only hinted by default; very large drafts (>512KB) are not scanned automatically.
 - Composer placeholders are one-way; gateway restore relies on an in-memory value table and is lost on restart.
+- Images are only counted by structure (OpenAI Chat/Responses, Anthropic, Gemini image inputs and `llm/stream` image blocks): no pixels, no OCR, no EXIF stripping; remote URLs and `file_id` are unreachable, and image data inside block types the stream layer does not recognise cannot be seen.
 
 ## Development
 
