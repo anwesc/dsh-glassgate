@@ -265,7 +265,10 @@ function atLeastOne(value: number | undefined, fallback: number): number {
 const EVENTS = new Set(['all', 'anomalies', 'unmapped', 'exfil', 'failed'])
 
 function isDay(value: unknown): value is string {
-  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const [y, m, d] = value.split('-').map(Number) as [number, number, number]
+  const at = new Date(Date.UTC(y, m - 1, d))
+  return at.getUTCFullYear() === y && at.getUTCMonth() === m - 1 && at.getUTCDate() === d
 }
 
 /** The label a row shows for where it came from. */
