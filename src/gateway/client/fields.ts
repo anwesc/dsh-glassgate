@@ -38,7 +38,7 @@ interface Base<K extends string> {
 
 export type FieldSpec =
   | (Base<'enabled' | 'shape' | 'restoreLog' | 'maskKeys' | 'egressPersonal' | 'record' | 'recordContext' | 'vendorView' | 'showPanel'> & { kind: 'switch'; default: boolean })
-  | (Base<'toolGuard' | 'intercept' | 'egressNonJson'> & { kind: 'choice'; choices: readonly string[]; default: string; risky?: string })
+  | (Base<'toolGuard' | 'intercept' | 'egressNonJson' | 'images'> & { kind: 'choice'; choices: readonly string[]; default: string; risky?: string })
   | (Base<'egressHosts'> & { kind: 'list'; default: readonly string[]; anyCase: boolean; risky: 'add' | 'remove' })
   | (Base<'keepDays'> & { kind: 'count'; min: number; default: number })
   | (Base<'excludeProviders'> & { kind: 'providers'; default: readonly string[] })
@@ -72,6 +72,9 @@ export const FIELDS: readonly FieldSpec[] = [
   // `pass` is the direction that sends a body this gateway could not mask, so it
   // is the one that asks first (docs/adr/0042)
   { key: 'egressNonJson', group: 'view', kind: 'choice', choices: ['block', 'pass'], default: 'block', risk: 'send', risky: 'pass' },
+  // Images cannot be inspected: allowing them sends them out unscanned, which is
+  // the risky direction; blocking comes with no confirmation (docs/adr/0046)
+  { key: 'images', group: 'mask', kind: 'choice', choices: ['allow', 'block'], default: 'allow', risk: 'send', risky: 'allow' },
 ]
 
 /** A change that needs confirming: its risk, and what the confirmation names (the entries added or taken out, or the counts before and after). */
@@ -166,6 +169,7 @@ export function groupSummary(g: GroupId, value: Record<string, unknown>): Summar
       if (on('shape')) parts.push({ key: 'cfg.s.shape' })
       const guard = spec('toolGuard', 'choice')
       parts.push({ key: `cfg.s.toolGuard.${choiceValue(value.toolGuard, guard.choices, guard.default)}` })
+      if (value.images === 'block') parts.push({ key: 'cfg.s.imagesBlock' })
       if (on('restoreLog')) parts.push({ key: 'cfg.s.restoreLog' })
       return parts
     }

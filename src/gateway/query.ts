@@ -72,6 +72,8 @@ export interface QuerySummary {
   unmapped: number
   exfil: number
   failed: boolean
+  /** Image inputs the request carried, never inspected (docs/adr/0046). */
+  images?: number
   /** Whether this request kept anonymous notes on its unknown placeholders. */
   evidence: 'none' | 'kept' | 'unknown'
 }
@@ -286,6 +288,7 @@ function summaryOf(row: LoadedRecord, ref: string): QuerySummary {
     unmapped: row.unmapped,
     exfil: row.exfil ?? 0,
     failed: row.failed === true,
+    ...(row.images !== undefined ? { images: row.images } : {}),
     evidence: row.unknown !== undefined && row.unknown.length > 0 ? 'kept' : row.unmapped > 0 ? 'unknown' : 'none',
   }
 }

@@ -252,6 +252,8 @@ export interface RecordLine {
   exfil?: boolean
   failed?: boolean
   blocked?: boolean
+  /** Image inputs the request carried, never inspected (docs/adr/0046). */
+  images?: number
 }
 
 /** The line a record already in hand draws. */
@@ -272,6 +274,7 @@ export function lineOfRecord(r: MaskRecord): RecordLine {
     ...((r.exfil ?? 0) > 0 ? { exfil: true } : {}),
     ...(r.failed ? { failed: true } : {}),
     ...(r.blocked ? { blocked: true } : {}),
+    ...(r.images !== undefined ? { images: r.images } : {}),
   }
 }
 
@@ -291,6 +294,7 @@ export function lineOfSummary(s: QuerySummary): RecordLine {
     unmapped: s.unmapped,
     ...(s.exfil > 0 ? { exfil: true } : {}),
     ...(s.failed ? { failed: true } : {}),
+    ...(s.images !== undefined ? { images: s.images } : {}),
   }
 }
 
@@ -323,13 +327,14 @@ function layerWords(layer: 'dispatcher' | 'stream', t: T): string {
 function rowName(line: RecordLine, t: T): string {
   const at = stepOf(line)
   const placesWords = line.failed ? t('recent.failed') : line.blocked ? t('recent.blocked') : line.n.toLocaleString()
+  const imagesWords = line.images === undefined ? '' : t('recent.images', { n: line.images })
   return [
     [t('recent.col.time'), timeLabel(line.time)],
     [t('recent.col.step'), at ? t('recent.stepAt', at) : ''],
     [t('recent.col.where'), [line.model ?? whatWords(t, line.what), line.host].filter(Boolean).join(' · ')],
     [t('recent.col.layer'), line.layer !== undefined ? layerWords(line.layer, t) : ''],
     [t('recent.col.from'), line.from],
-    [t('recent.col.places'), placesWords],
+    [t('recent.col.places'), [placesWords, imagesWords].filter((x) => x !== '').join(' ')],
     [t('recent.col.restored'), line.unmapped > 0 ? `${line.restored.toLocaleString()} (+${line.unmapped})` : line.restored.toLocaleString()],
   ]
     .filter(([, v]) => v !== '')
@@ -346,6 +351,7 @@ function rowCells(line: RecordLine, t: T): ReactNode[] {
     : line.blocked
       ? h(Tag, { tone: 'danger' }, t('recent.blocked'))
       : h('span', { className: line.exfil ? 'pgw-rec__bad' : undefined }, line.n.toLocaleString())
+  const imageTag = line.images === undefined ? null : h(Tag, { tone: 'warning' }, t('recent.imagesTag', { n: line.images }))
   return [
     h(IconChevronRightOutlineRegular, { key: 'chevron', size: 12, className: 'pgw-rec__chevron' }),
     h('span', { key: 'time', className: 'pgw-rec__time' }, timeLabel(line.time)),
@@ -362,7 +368,7 @@ function rowCells(line: RecordLine, t: T): ReactNode[] {
       h('span', { className: 'pgw-rec__host' }, line.host),
     ),
     h('span', { key: 'from', className: 'pgw-rec__from', title: line.from }, line.from),
-    h('span', { key: 'places', className: 'pgw-rec__num' }, places),
+    h('span', { key: 'places', className: 'pgw-rec__num' }, places, imageTag),
     h(
       'span',
       { key: 'restored', className: 'pgw-rec__num pgw-rec__dim' },
@@ -391,6 +397,9 @@ export function RecordDetail(props: { ctx: ClientCtx; t: T; r: MaskRecord; viewa
       r.exfil ? h('div', { className: 'pgw-notice pgw-notice--error' }, h(IconWarningOutlineRegular, { size: 14, className: 'pgw-notice__icon' }), t('recent.exfil', { hosts: (r.exfilHosts ?? []).join(', ') })) : null,
       r.unmapped > 0
         ? h('div', { className: 'pgw-notice pgw-notice--warn' }, h(IconWarningOutlineRegular, { size: 14, className: 'pgw-notice__icon' }), h('span', null, t('recent.unmapped', { n: r.unmapped })))
+        : null,
+      r.images !== undefined
+        ? h('div', { className: 'pgw-notice pgw-notice--warn' }, h(IconWarningOutlineRegular, { size: 14, className: 'pgw-notice__icon' }), h('span', null, t('recent.images', { n: r.images })))
         : null,
       at ? h('div', { className: 'pgw-meta' }, stepLine) : null,
       r.values.length === 0

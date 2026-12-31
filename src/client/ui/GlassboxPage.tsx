@@ -541,6 +541,11 @@ function RecordsTab({ t, records, store, sessionId, gateway, gatewayFeed, gatewa
                           <span className="dshgb-page-preview">×{item.count}</span>
                         </span>
                       ))}
+                      {record.images !== undefined && (
+                        <span className="dshgb-page-record-item" data-tone="warn">
+                          <span className="dshgb-page-record-cat">{t('page.records.images').replace('{n}', String(record.images))}</span>
+                        </span>
+                      )}
                     </div>
                   </li>
                 ))}

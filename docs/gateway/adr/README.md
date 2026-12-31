@@ -58,3 +58,4 @@
 | [ADR-0043](0043-outbound-inventory.md) | 出站连接清单只观测不拦截，内存态不落盘 | Accepted | 界面 |
 | [ADR-0044](0044-model-body-size-limits.md) | 模型请求与回复的体量上限，超限不发／失败 | Accepted | 传输 |
 | [ADR-0045](0045-tokenizer-is-not-a-token.md) | tokenizer 字段不是 token，值原样发出 | Accepted | 脱敏 |
+| [ADR-0046](0046-images-are-marked-not-inspected.md) | 图片只标记「未扫描」、可选拦截带图请求，不做 OCR | Proposed | 脱敏 |

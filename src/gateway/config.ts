@@ -32,6 +32,9 @@ export type Intercept = 'stream' | 'dispatcher'
 /** What a body bound for an egress host does when it is not one JSON value (docs/adr/0042). */
 export type EgressNonJson = 'block' | 'pass'
 
+/** What a model request carrying images does: go on (marked as not scanned) or not be sent (docs/adr/0046). */
+export type ImagePolicy = 'allow' | 'block'
+
 /** excludeProviders' description. */
 export const EXCLUDE_PROVIDERS_DESCRIPTION = '不脱敏的 provider / Providers whose requests are not masked'
 
@@ -192,6 +195,12 @@ export interface PrivacyGatewayConfig {
   /** The most bytes an egress body may hold, read and after decoding; past it the request is not sent. */
   egressMaxBytes?: number
   /**
+   * A model request that carries images: `allow` (the default) sends it and
+   * records it as not scanned; `block` does not send it (docs/adr/0046).
+   * Images are never inspected for content by this gateway.
+   */
+  images?: ImagePolicy | LiveValue<ImagePolicy>
+  /**
    * Offer a Privacy tab at the top of the session, in its view strip (docs/adr/0017).
    * Volatile: cordis hands it over as a live reference the detail page's
    * switch updates without remounting the plugin.
@@ -261,6 +270,7 @@ function settingsSchema(Schema: SchemaFactory): ConfigSchema {
     egressPersonal: Schema.boolean().default(true).volatile(),
     egressNonJson: Schema.union(['block', 'pass'] as const).default('block').volatile(),
     egressMaxBytes: Schema.number().step(1).min(1024).default(8 * 1024 * 1024),
+    images: Schema.union(['allow', 'block'] as const).default('allow').volatile(),
     cookieNames: Schema.array(Schema.string()).default([]),
     cookieKeep: Schema.array(Schema.string()).default(['lang', 'locale', 'theme', 'tz']),
     protectEnvBlock: Schema.boolean().default(true),
@@ -318,13 +328,14 @@ function settingsSchema(Schema: SchemaFactory): ConfigSchema {
 /** What the configuration page edits; absent on a host that does not resolve schemastery. */
 export const Config: ConfigSchema | undefined = schemaFactory === undefined ? undefined : settingsSchema(schemaFactory)
 
-export type ResolvedConfig = Required<Omit<PrivacyGatewayConfig, 'showPanel' | 'excludeProviders' | 'intercept' | 'egressHosts' | 'egressPersonal' | 'egressNonJson' | 'composer' | 'secrets' | 'personal'>> & {
+export type ResolvedConfig = Required<Omit<PrivacyGatewayConfig, 'showPanel' | 'excludeProviders' | 'intercept' | 'egressHosts' | 'egressPersonal' | 'egressNonJson' | 'images' | 'composer' | 'secrets' | 'personal'>> & {
   showPanel: boolean
   excludeProviders: string[]
   intercept: Intercept
   egressHosts: string[]
   egressPersonal: boolean
   egressNonJson: EgressNonJson
+  images: ImagePolicy
     /** The one shared 13-category grid (composer.categories): both layers gate their finders with it. */
     categories: Record<PrivacyCategory, boolean>
     /** @deprecated readout of the old two-switch split, derived from `categories`. */
@@ -334,7 +345,7 @@ export type ResolvedConfig = Required<Omit<PrivacyGatewayConfig, 'showPanel' | '
   }
 
 /** The volatile fields the gateway rebuilds its rules and stores from; intercept is in it so a mode edit reaches `current()` at once (showPanel and excludeProviders are read where they are used). */
-export const LIVE_FIELDS = ['enabled', 'intercept', 'words', 'categories', 'toolGuard', 'shape', 'restoreLog', 'maskKeys', 'egressHosts', 'egressPersonal', 'egressNonJson', 'record', 'keepDays', 'vendorView', 'recordContext'] as const
+export const LIVE_FIELDS = ['enabled', 'intercept', 'words', 'categories', 'toolGuard', 'shape', 'restoreLog', 'maskKeys', 'egressHosts', 'egressPersonal', 'egressNonJson', 'images', 'record', 'keepDays', 'vendorView', 'recordContext'] as const
 
 /** A string that changes when one of LIVE_FIELDS does. */
 export function liveMark(cfg: ResolvedConfig): string {
@@ -358,6 +369,7 @@ export const defaults: ResolvedConfig = {
   egressPersonal: true,
   egressNonJson: 'block',
   egressMaxBytes: 8 * 1024 * 1024,
+  images: 'allow',
   cookieNames: [],
   cookieKeep: ['lang', 'locale', 'theme', 'tz'],
   protectEnvBlock: true,
@@ -436,6 +448,7 @@ export function resolveConfig(config: PrivacyGatewayConfig = {}): ResolvedConfig
     // the schema's floor is the floor here too: a value under it is raised, not
     // silently replaced by the default (docs/adr/0042)
     egressMaxBytes: Math.max(1024, int(c.egressMaxBytes, 1024, defaults.egressMaxBytes)),
+    images: c.images === 'block' ? 'block' : 'allow',
     cookieNames: strings(c.cookieNames),
     cookieKeep: strings(c.cookieKeep, defaults.cookieKeep),
     protectEnvBlock: bool(c.protectEnvBlock, defaults.protectEnvBlock),

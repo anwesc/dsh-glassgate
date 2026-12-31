@@ -3,7 +3,8 @@
  * the provider adapter serializes it and, only when restoreLog was on for the
  * request, restores placeholders in the reply before the host consumes it.
  */
-import { RequestBlocked, type RequestInfo, type StructuredExchange, type StructuredMaskMeta, type StructuredMaskResult, type StructuredRecordFields } from './engine.ts'
+import { ImagesBlocked, RequestBlocked, type RequestInfo, type StructuredExchange, type StructuredMaskMeta, type StructuredMaskResult, type StructuredRecordFields } from './engine.ts'
+import { countImages } from './redact/images.ts'
 import { placeOf, type Hit, type Place } from './redact/mask.ts'
 import { hasPlaceholder } from './redact/placeholder.ts'
 import { mergeTally, newTally, type Restorer, type Tally } from './redact/restore.ts'
@@ -126,6 +127,8 @@ export function maskStructuredRequest(engine: StreamEngine, options: WireRequest
   const started = performance.now()
   const info = infoOf(route, session)
   const model = typeof options.model === 'string' ? options.model : undefined
+  // Image inputs are never inspected; the count marks the record and drives `images: block` (docs/adr/0046).
+  const images = countImages(options)
   let n = 0
   let warned = 0
   const hits: Hit[] = []
@@ -346,7 +349,7 @@ export function maskStructuredRequest(engine: StreamEngine, options: WireRequest
       }
     }
   } catch (err) {
-    engine.recordStructuredRequest({ info, what, model, session, n, warned, hits, started, failed: true })
+    engine.recordStructuredRequest({ info, what, model, session, n, warned, hits, images, started, failed: true })
     throw err
   }
 
@@ -361,7 +364,7 @@ export function maskStructuredRequest(engine: StreamEngine, options: WireRequest
         ...(nextStop !== undefined ? { stop: nextStop } : {}),
       }
     : options
-  const exchange = engine.recordStructuredRequest({ info, what, model, session, n, warned, hits, started })
+  const exchange = engine.recordStructuredRequest({ info, what, model, session, n, warned, hits, images, started })
   return { request, changed, restorer: exchange.restorer, tally: exchange.tally, restoring: exchange.restoring, stopMasked, finish: exchange.finish }
 }
 
@@ -563,6 +566,7 @@ function providerOf(options: WireRequest): string {
 function failed(err: unknown): AsyncIterable<WireChunk> {
   return (async function* () {
     if (err instanceof RequestBlocked) throw err
+    if (err instanceof ImagesBlocked) throw err
     // A shape this half cannot read names the field it could not walk and never
     // a value, so passing it on is safe and turns "masking failed" into
     // something a maintainer can act on (docs/adr/0005).

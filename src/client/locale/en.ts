@@ -39,6 +39,7 @@ export default {
   'page.records.statRecords': 'records kept',
   'page.records.statCategories': 'categories covered',
   'page.records.statItems': 'items redacted',
+  'page.records.images': '{n} image(s) · not scanned',
   'page.records.emptyFilter': 'No records in this category yet.',
   'page.records.note': 'Masked previews and placeholders only; the raw text is never stored.',
   'page.records.source.aria': 'Record source',

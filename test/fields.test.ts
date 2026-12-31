@@ -143,7 +143,7 @@ const field = (k: FieldSpec['key']): FieldSpec => FIELDS.find((f) => f.key === k
 
 test('the changes that send content as it is or delete kept data are the ones confirmed', () => {
   const risky = FIELDS.filter((f) => f.risk).map((f) => `${f.key}:${f.risk}`)
-  assert.deepEqual(risky.sort(), ['egressHosts:send', 'egressNonJson:send', 'egressPersonal:send', 'enabled:send', 'excludeProviders:send', 'keepDays:delete', 'maskKeys:send', 'record:delete', 'restoreLog:log', 'vendorView:delete'])
+  assert.deepEqual(risky.sort(), ['egressHosts:send', 'egressNonJson:send', 'egressPersonal:send', 'enabled:send', 'excludeProviders:send', 'images:send', 'keepDays:delete', 'maskKeys:send', 'record:delete', 'restoreLog:log', 'vendorView:delete'])
   // a switch only when turned off, from its default too
   assert.deepEqual(riskOf(field('enabled'), undefined, false), { risk: 'send' })
   assert.equal(riskOf(field('enabled'), false, true), undefined)
@@ -154,6 +154,9 @@ test('the changes that send content as it is or delete kept data are the ones co
   assert.deepEqual(riskOf(field('restoreLog'), false, true), { risk: 'log' })
   assert.equal(riskOf(field('restoreLog'), undefined, false), undefined)
   assert.equal(riskOf(field('restoreLog'), true, false), undefined)
+  // allowing images sends them out unscanned; blocking them asks nothing (docs/adr/0046)
+  assert.deepEqual(riskOf(field('images'), 'block', 'allow'), { risk: 'send' })
+  assert.equal(riskOf(field('images'), 'allow', 'block'), undefined)
   // a list or the provider choice only when it gains an entry, compared in any case
   // an egress host taken out sends its content as it is from then on (docs/adr/0042)
   assert.deepEqual(riskOf(field('egressHosts'), ['a.example', 'b.example'], ['a.example']), { risk: 'send', removed: ['b.example'] })

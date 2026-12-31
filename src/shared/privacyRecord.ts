@@ -35,6 +35,8 @@ export interface PrivacyRecord {
   total: number
   /** Counts per kind, in first-seen order; never original text. */
   items: PrivacyRecordItem[]
+  /** Gateway records only: image inputs the request carried, never inspected (docs/adr/0046). */
+  images?: number
   /** A composer record the user took back; gateway records have no such state. */
   undone?: boolean
 }
@@ -126,6 +128,8 @@ export interface GatewayRecordLike {
   session?: string
   n: number
   values: readonly { kind: string; n: number }[]
+  /** Image inputs the request carried, never inspected (docs/adr/0046). */
+  images?: number
 }
 
 /** Projects a gateway-side request record onto the unified model; undefined when its time is unreadable. */
@@ -140,6 +144,7 @@ export function fromGatewayRecord(record: GatewayRecordLike): PrivacyRecord | un
     ...(record.session !== undefined && record.session !== '' ? { session: record.session } : {}),
     total: typeof record.n === 'number' && Number.isFinite(record.n) ? record.n : totalOf(items),
     items,
+    ...(typeof record.images === 'number' && Number.isFinite(record.images) && record.images > 0 ? { images: record.images } : {}),
   }
 }
 

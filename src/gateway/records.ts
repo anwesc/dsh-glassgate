@@ -114,6 +114,8 @@ export interface MaskRecord {
   n: number
   /** Places sent as written by a warn action. */
   warned?: number
+  /** Image inputs the request carried: never inspected, only counted (docs/adr/0046). */
+  images?: number
   /** A block action stopped the request: it was not sent. */
   blocked?: true
   values: ValueRecord[]
@@ -387,7 +389,7 @@ export function decodeRecord(line: string): LoadedRecord | undefined {
     // A key at the endpoint cannot be continued safely; missing legacy keys are assigned after loading.
     if (r.key !== undefined && !keyOf(r.key)) return undefined
     if (r.tookMs !== undefined && (typeof r.tookMs !== 'number' || !Number.isFinite(r.tookMs) || r.tookMs < 0 || r.tookMs > Number.MAX_SAFE_INTEGER)) return undefined
-    const counts = ['restored', 'unmapped', 'restoredInTools', 'warned', 'exfil', 'exfilBlocked', 'valuesOmitted'] as const
+    const counts = ['restored', 'unmapped', 'restoredInTools', 'warned', 'images', 'exfil', 'exfilBlocked', 'valuesOmitted'] as const
     for (const k of counts) if (r[k] !== undefined && !countOf(r[k])) return undefined
     const values: ValueRecord[] = []
     for (const value of r.values) {

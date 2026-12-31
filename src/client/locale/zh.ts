@@ -47,6 +47,7 @@ export default {
   'page.records.source.gateway': '出网脱敏',
   'page.records.layer.composer': '发送前脱敏',
   'page.records.layer.gateway': '出网脱敏',
+  'page.records.images': '含图片 {n} 张 · 未扫描',
   'page.records.mergedNote': '发送前与出网两层的记录按时间合并；发送前记录在本机，出网记录在主机。',
   'page.records.gatewayFeedFailed': '未能读取出网记录。',
   'page.records.showMore': '显示更多（还有 {n} 条）',

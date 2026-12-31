@@ -13,6 +13,7 @@ import { phoneSpans } from './phones.ts'
 import { glassboxSpans } from './glassbox.ts'
 import { shapeOf, splitName } from './shape.ts'
 import { asJSON, KEPT, walkJSON, type ArrayInfo, type Edit } from './json.ts'
+import { countImages } from './images.ts'
 import { envBlockRanges, TOOL_ROOTS, under, type Range } from '../protect.ts'
 import { kindCategory, maskCategories, PRIVACY_CATEGORIES, type PrivacyCategory } from '../../shared/categories.ts'
 
@@ -105,6 +106,8 @@ export interface MaskResult {
   hits: Hit[]
   /** The request body's `model`, where it names one (maskJSON). */
   model?: string
+  /** How many image inputs the request carries; absent when none (docs/adr/0046). */
+  images?: number
   /** Each warned value as written in its string, with its placeholder: for the vendor view only, never kept (docs/adr/0016). */
   warned?: Array<[written: string, placeholder: string]>
   /** Request-only audit projection inputs, never persisted or returned by preview. */
@@ -776,8 +779,10 @@ export class Masker {
     // JSON.parse took it, so the walker must too: anything else is our bug
     if (out === null) throw new Error('request body is JSON but could not be walked')
     const model = typeof doc.model === 'string' ? doc.model : undefined
+    const images = countImages(doc)
     const r: MaskResult = { text: out, n, hits: pass.hits }
     if (model !== undefined) r.model = model
+    if (images > 0) r.images = images
     if (pass.warned && pass.warned.length > 0) r.warned = pass.warned
     if (pass.trueforms?.length) {
       const unique = new Map<string, string>(pass.trueforms)

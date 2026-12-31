@@ -3,7 +3,7 @@ import { types as utilTypes } from 'node:util'
 import { Agent, Dispatcher, Dispatcher1Wrapper, FormData as UndiciFormData } from 'undici'
 
 import { EgressInterceptor, type EgressOptions } from './egress/intercept.ts'
-import { RequestBlocked, type Exchange, type RedactionEngine } from './engine.ts'
+import { ImagesBlocked, RequestBlocked, type Exchange, type RedactionEngine } from './engine.ts'
 import { EGRESS_CODE, PrivacyGatewayError } from './errors.ts'
 import { errorName, type GatewayLogger } from './logger.ts'
 import type { OutboundEntry, OutboundTracker } from './outbound.ts'
@@ -713,8 +713,9 @@ export class MaskingDispatcher extends Dispatcher {
         try {
           exchange = this.#engine.maskRequest(text, { ...requestInfo(opts), layer: 'dispatcher' })
         } catch (err) {
-          if (err instanceof RequestBlocked) {
-            // the message names each value by its kind, head and length only (docs/adr/0019)
+          if (err instanceof RequestBlocked || err instanceof ImagesBlocked) {
+            // the message names each value by its kind, head and length only (docs/adr/0019);
+            // an image block names only the count (docs/adr/0046)
             this.#logger?.warn(`dsh-glassgate: ${err.message}`)
             out?.verdict('refused')
             failRequest(handler, new PrivacyGatewayError(err.message, undefined, 'DSH_PRIVACY_GATEWAY_BLOCKED'))

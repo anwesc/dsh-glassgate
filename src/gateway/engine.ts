@@ -99,6 +99,8 @@ export interface StructuredRecordFields {
   n: number
   warned: number
   hits: readonly Hit[]
+  /** Image inputs the request carries, found by the stream half (docs/adr/0046). */
+  images?: number
   started: number
   failed?: boolean
 }
@@ -120,6 +122,20 @@ export class RequestBlocked extends Error {
     super(`request blocked: it has ${what.join(', ')}; remove the value or change the kind's action`)
     this.name = 'RequestBlocked'
     this.hits = hits
+  }
+}
+
+/**
+ * The `images: block` policy stopped a request (docs/adr/0046): pictures
+ * cannot be inspected, so nothing is sent. The message names only how many
+ * there were, never a byte, a URL or a file name.
+ */
+export class ImagesBlocked extends Error {
+  readonly images: number
+  constructor(images: number) {
+    super(`request blocked: it carries ${images} image${images === 1 ? '' : 's'} that this gateway cannot inspect; remove them or change the images setting`)
+    this.name = 'ImagesBlocked'
+    this.images = images
   }
 }
 
@@ -175,6 +191,8 @@ export class PrivacyEngine implements RedactionEngine {
   #protectTools: boolean
   /** The reply guard this run sends under, as the record's settings say (docs/adr/0039). */
   #guard: ToolGuard
+  /** Whether a request carrying images may leave (docs/adr/0046). */
+  #images: 'allow' | 'block'
   readonly records: RecordStore
   readonly #logger: EngineLogger | undefined
   readonly views: ViewStore | undefined
@@ -215,6 +233,7 @@ export class PrivacyEngine implements RedactionEngine {
     this.#protectEnvBlock = config.protectEnvBlock
     this.#protectTools = config.protectTools
     this.#guard = config.toolGuard
+    this.#images = config.images
     this.#logger = options.logger
     this.#names = options.names
     this.#steps = options.steps
@@ -296,6 +315,7 @@ export class PrivacyEngine implements RedactionEngine {
     this.#protectEnvBlock = config.protectEnvBlock
     this.#protectTools = config.protectTools
     this.#guard = config.toolGuard
+    this.#images = config.images
     this.#touch()
     // off drops the bodies kept: they are not to stay in memory once it is turned off
     if (!this.#keepViews) this.views?.clear()
@@ -360,7 +380,8 @@ export class PrivacyEngine implements RedactionEngine {
         if (first && (first.turn !== step.turn || first.step !== step.step)) v.first = first
       }
     }
-    const record: Omit<MaskRecord, 'key'> = { ...identity, tookMs: elapsed(started), n: fields.n, ...(fields.warned > 0 ? { warned: fields.warned } : {}), values, restored: 0, unmapped: 0 }
+    const images = fields.images ?? 0
+    const record: Omit<MaskRecord, 'key'> = { ...identity, tookMs: elapsed(started), n: fields.n, ...(fields.warned > 0 ? { warned: fields.warned } : {}), ...(images > 0 ? { images } : {}), values, restored: 0, unmapped: 0 }
     const restorer = this.#restorer
     const tally = newTally()
     if (fields.failed) {
@@ -371,6 +392,11 @@ export class PrivacyEngine implements RedactionEngine {
     if (blocks.length > 0) {
       this.records.add({ ...record, blocked: true }, fields.session)
       throw new RequestBlocked(blocks)
+    }
+    // Images cannot be inspected, so a request with any is not sent under `block` (docs/adr/0046).
+    if (images > 0 && this.#images === 'block') {
+      this.records.add({ ...record, blocked: true }, fields.session)
+      throw new ImagesBlocked(images)
     }
     if (fields.session !== undefined && step !== undefined) {
       for (const v of values) this.#first.note(fields.session, v.placeholder, step)
@@ -465,7 +491,7 @@ export class PrivacyEngine implements RedactionEngine {
     const { record, tally, restoreLog, guard, project } = pending
     let restored = 0
     for (const n of tally.restored.values()) restored += n
-    if (record.n === 0 && (record.warned ?? 0) === 0 && restored === 0 && tally.unmapped === 0 && tally.exfil === 0) return
+    if (record.n === 0 && (record.warned ?? 0) === 0 && (record.images ?? 0) === 0 && restored === 0 && tally.unmapped === 0 && tally.exfil === 0) return
     const hosts = [...tally.exfilHosts].map(project).filter((host): host is string => host !== undefined)
     if (tally.exfil > 0) {
       const left = tally.exfilBlocked > 0 ? `; ${tally.exfilBlocked} placeholders were left in them` : ''
@@ -562,6 +588,7 @@ export class PrivacyEngine implements RedactionEngine {
     if (row.blocked === true) out.blocked = true
     if (row.failed === true) out.failed = true
     if (row.warned !== undefined) out.warned = row.warned
+    if (row.images !== undefined) out.images = row.images
     if (row.restoredInTools !== undefined) out.restoredInTools = row.restoredInTools
     if (row.exfil !== undefined) out.exfil = row.exfil
     if (row.exfilBlocked !== undefined) out.exfilBlocked = row.exfilBlocked
@@ -625,10 +652,16 @@ export class PrivacyEngine implements RedactionEngine {
         if (first && (first.turn !== step.turn || first.step !== step.step)) v.first = first
       }
     }
-    const record: Omit<MaskRecord, 'key'> = { ...identity(true, rawModel), tookMs, n: r.n, ...(warned > 0 ? { warned } : {}), values, restored: 0, unmapped: 0 }
+    const images = r.images ?? 0
+    const record: Omit<MaskRecord, 'key'> = { ...identity(true, rawModel), tookMs, n: r.n, ...(warned > 0 ? { warned } : {}), ...(images > 0 ? { images } : {}), values, restored: 0, unmapped: 0 }
     if (blocks.length > 0) {
       this.records.add({ ...record, blocked: true }, info.session)
       throw new RequestBlocked(blocks)
+    }
+    // Images cannot be inspected, so a request with any is not sent under `block` (docs/adr/0046).
+    if (images > 0 && this.#images === 'block') {
+      this.records.add({ ...record, blocked: true }, info.session)
+      throw new ImagesBlocked(images)
     }
     if (info.session !== undefined && step !== undefined) {
       for (const v of values) this.#first.note(info.session, v.placeholder, step)
