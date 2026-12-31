@@ -144,7 +144,10 @@ export function PrivacyView({
     <div className="dshgb-privacy-view dshgb-scope">
       <div className="dshgb-privacy-inner">
       <header className="dshgb-privacy-head">
-        <h3>{t('privacy.title')}</h3>
+        <div className="dshgb-privacy-heading">
+          <h3>{t('privacy.title')}</h3>
+          <p className="dshgb-privacy-sub">{t('privacy.subtitle')}</p>
+        </div>
         <div className="dshgb-privacy-actions">
           <button
             type="button"
@@ -170,41 +173,51 @@ export function PrivacyView({
         </div>
       </header>
 
-      {unhandled.length > 0 && (
-        <div className="dshgb-privacy-alert" role="alert">
-          <strong>{t('privacy.alert.title')}</strong>
-          <p>
-            {t('privacy.alert.body').replace('{n}', String(unhandled.length))}
-          </p>
+      <section className="dshgb-pcard dshgb-privacy-overview" aria-label={t('privacy.overview')}>
+        <div className="dshgb-privacy-kpis">
+          <div className="dshgb-privacy-kpi">
+            <span className="dshgb-privacy-kpi-value">{actions.length}</span>
+            <span className="dshgb-privacy-kpi-text">
+              <span className="dshgb-privacy-kpi-label">{t('privacy.kpi.actions')}</span>
+              <span className="dshgb-privacy-kpi-sub">{t('privacy.kpi.items').replace('{n}', String(items))}</span>
+            </span>
+          </div>
+          <div className="dshgb-privacy-kpi" data-tone={unhandled.length > 0 ? 'warn' : undefined}>
+            <span className="dshgb-privacy-kpi-value">{unhandled.length}</span>
+            <span className="dshgb-privacy-kpi-text">
+              <span className="dshgb-privacy-kpi-label">{t('privacy.kpi.seams')}</span>
+              <span className="dshgb-privacy-kpi-sub">{t('privacy.kpi.seamsSub')}</span>
+            </span>
+          </div>
         </div>
-      )}
 
-      <PrivacyFlow observations={observations} t={t} />
+        {unhandled.length > 0 && (
+          <div className="dshgb-privacy-alert" role="alert">
+            <strong>{t('privacy.alert.title')}</strong>
+            <p>
+              {t('privacy.alert.body').replace('{n}', String(unhandled.length))}
+            </p>
+          </div>
+        )}
 
-      {actions.length === 0 ? (
-        <p className="dshgb-privacy-empty">{t('privacy.empty')}</p>
-      ) : (
-        <>
-          <p className="dshgb-privacy-summary">
-            {t('privacy.summary')
-              .replace('{actions}', String(actions.length))
-              .replace('{items}', String(items))}
-          </p>
-          {totals.length > 0 && (
-            <div className="dshgb-privacy-chips">
-              {totals.map(([category, count]) => (
-                <span key={category} className="dshgb-chip">
-                  {t(`category.${category}`)} ×{count}
-                </span>
-              ))}
-            </div>
-          )}
-          <ol className="dshgb-privacy-timeline">
-            {actions.map((record) => {
-              // The record carries the fingerprint of the text it produced; a
-              // seam with the same value is the one this redaction covered.
-
-              return (
+        {actions.length === 0 ? (
+          <div className="dshgb-privacy-empty-box">
+            <p className="dshgb-privacy-empty-title">{t('privacy.emptyTitle')}</p>
+            <p className="dshgb-privacy-empty-hint">{t('privacy.emptyHint')}</p>
+          </div>
+        ) : (
+          <>
+            {totals.length > 0 && (
+              <div className="dshgb-privacy-chips">
+                {totals.map(([category, count]) => (
+                  <span key={category} className="dshgb-chip">
+                    {t(`category.${category}`)} ×{count}
+                  </span>
+                ))}
+              </div>
+            )}
+            <ol className="dshgb-privacy-timeline">
+              {actions.map((record) => (
                 <li key={record.id} className="dshgb-privacy-entry">
                   <time className="dshgb-privacy-time">
                     {new Date(record.at).toLocaleString()}
@@ -221,14 +234,19 @@ export function PrivacyView({
                     ))}
                   </ul>
                 </li>
-              )
-            })}
-          </ol>
-        </>
-      )}
+              ))}
+            </ol>
+          </>
+        )}
+      </section>
+
+      <PrivacyFlow observations={observations} t={t} />
+
       {gatewayPanel !== undefined && (
-        <section className="dshgb-gateway-section" aria-label={t('privacy.gatewaySection')}>
-          <h3 className="dshgb-privacy-section-title">{t('privacy.gatewaySection')}</h3>
+        <section className="dshgb-pcard dshgb-gateway-section" aria-label={t('privacy.gatewaySection')}>
+          <header className="dshgb-pcard-head">
+            <h4>{t('privacy.gatewaySection')}</h4>
+          </header>
           {gatewayPanel}
         </section>
       )}

@@ -24,6 +24,9 @@ export const GLASSBOX_CSS = `
   --dshgb-shadow: 0 10px 30px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.06);
   --dshgb-accent-ink: color-mix(in oklch, var(--dshgb-accent) 78%, var(--dshgb-ink));
   --dshgb-tint: color-mix(in oklch, var(--dshgb-accent) 11%, transparent);
+  --dshgb-warn: #b45309;
+  --dshgb-warn-bg: color-mix(in oklch, var(--dshgb-warn) 10%, transparent);
+  --dshgb-warn-line: color-mix(in oklch, var(--dshgb-warn) 36%, transparent);
   font-family: inherit;
 }
 body[data-ds-dark-theme] .dshgb-scope {
@@ -33,6 +36,7 @@ body[data-ds-dark-theme] .dshgb-scope {
   --dshgb-line: rgba(233, 235, 241, 0.12);
   --dshgb-hover: rgba(233, 235, 241, 0.07);
   --dshgb-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --dshgb-warn: #e0a33e;
 }
 
 /* ---- The composer seat ------------------------------------------------- */
@@ -313,11 +317,7 @@ body[data-ds-dark-theme] .dshgb-bar {
 
 /* ---- Privacy flow (summary + turn cards / by category) ------------------- */
 .dshgb-flow {
-  margin-top: 18px;
-  padding-bottom: 12px;
-  border: 1px solid var(--dshgb-line);
-  border-radius: 12px;
-  background: var(--dshgb-surface);
+  padding: 0 0 12px;
   /* clip still rounds off the corners, but unlike hidden it does not become
      the scroll container — the quick-collapse button below has to stick to
      the page scroller, not to the end of this card. */
@@ -1004,25 +1004,44 @@ body[data-ds-dark-theme] .dshgb-bar {
 .dshgb-privacy-inner {
   width: 100%;
 }
-.dshgb-gateway-section {
-  margin-top: 20px;
-  padding-top: 14px;
-  border-top: 1px solid var(--dshgb-line);
+/* One card style for every block on the Privacy tab: overview, flow and the gateway card. */
+.dshgb-pcard {
+  margin-top: 14px;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--dshgb-line);
+  border-radius: 12px;
+  background: var(--dshgb-surface);
+  box-sizing: border-box;
 }
-.dshgb-privacy-section-title { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+.dshgb-pcard-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.dshgb-pcard-head h4 { margin: 0; font-size: 13.5px; font-weight: 600; }
+.dshgb-gateway-section .dshgb-pcard-head { margin-bottom: 8px; }
+.dshgb-gateway-section .pgw-card--panel { width: auto; margin: 0; padding: 0; }
 .dshgb-privacy-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
 }
+.dshgb-privacy-heading { min-width: 0; }
 .dshgb-privacy-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.dshgb-privacy-sub { margin: 3px 0 0; color: var(--dshgb-muted); font-size: 11.5px; }
 .dshgb-privacy-empty { color: var(--dshgb-muted); }
+.dshgb-privacy-kpis { display: flex; flex-wrap: wrap; gap: 14px 32px; }
+.dshgb-privacy-kpi { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.dshgb-privacy-kpi-value { font-size: 22px; font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.dshgb-privacy-kpi-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dshgb-privacy-kpi-label { font-size: 12.5px; font-weight: 600; line-height: 1.35; }
+.dshgb-privacy-kpi-sub { color: var(--dshgb-muted); font-size: 11px; line-height: 1.35; }
+.dshgb-privacy-kpi[data-tone="warn"] .dshgb-privacy-kpi-value { color: var(--dshgb-warn); }
+.dshgb-privacy-empty-box { margin-top: 12px; padding: 16px 14px; border: 1px dashed var(--dshgb-line); border-radius: 10px; }
+.dshgb-privacy-empty-title { margin: 0; font-size: 12.5px; font-weight: 600; }
+.dshgb-privacy-empty-hint { margin: 4px 0 0; color: var(--dshgb-muted); font-size: 11.5px; line-height: 1.55; }
 .dshgb-privacy-summary { margin: 6px 0 0; color: var(--dshgb-muted); font-size: 12px; }
-.dshgb-privacy-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.dshgb-privacy-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .dshgb-privacy-timeline {
   list-style: none;
-  margin: 14px 0 0;
+  margin: 12px 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -1101,11 +1120,11 @@ body[data-ds-dark-theme] .dshgb-bar {
 .dshgb-privacy-alert {
   margin-top: 12px;
   padding: 10px 12px;
-  border: 1px solid color-mix(in oklch, var(--dshgb-accent) 35%, transparent);
+  border: 1px solid var(--dshgb-warn-line);
   border-radius: 10px;
-  background: color-mix(in oklch, var(--dshgb-accent) 8%, transparent);
+  background: var(--dshgb-warn-bg);
 }
-.dshgb-privacy-alert strong { display: block; font-size: 12.5px; }
+.dshgb-privacy-alert strong { display: block; font-size: 12.5px; color: var(--dshgb-warn); }
 .dshgb-privacy-alert p { margin: 4px 0 0; color: var(--dshgb-muted); font-size: 11.5px; }
 .dshgb-privacy-seam {
   display: flex;

@@ -201,7 +201,7 @@ export function PrivacyFlow({ observations, t, showHead = true }: PrivacyFlowPro
 
   if (count === 0) {
     return (
-      <section className="dshgb-flow">
+      <section className="dshgb-pcard dshgb-flow">
         {showHead ? (
           <header className="dshgb-flow-head">
             <div>
@@ -261,7 +261,7 @@ export function PrivacyFlow({ observations, t, showHead = true }: PrivacyFlowPro
   }
 
   return (
-    <section className="dshgb-flow" data-view={view}>
+    <section className="dshgb-pcard dshgb-flow" data-view={view}>
       <div className="dshgb-flow-bar">
         {showHead && (
           <div className="dshgb-flow-title">

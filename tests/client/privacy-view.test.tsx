@@ -14,6 +14,14 @@ const t = (key: string, vars?: Record<string, string>): string => {
     'privacy.title': '会话隐私',
     'privacy.empty': '这个会话还没有脱敏动作。',
     'privacy.summary': '共 {actions} 次脱敏，{items} 项',
+    'privacy.subtitle': '本会话里你脱敏了什么、哪些内容绕过了输入框。',
+    'privacy.overview': '会话概览',
+    'privacy.kpi.actions': '脱敏动作',
+    'privacy.kpi.items': '覆盖 {n} 项',
+    'privacy.kpi.seams': '绕过输入框',
+    'privacy.kpi.seamsSub': '宿主观测到、未经发送前脱敏',
+    'privacy.emptyTitle': '本会话还没有脱敏动作',
+    'privacy.emptyHint': '在输入框检测到敏感信息后，勾选并点「一键脱敏」；这里会出现每次替换的对照。',
     'privacy.via.replace': '替换草稿',
     'privacy.tab': '隐私',
     'category.phone': '手机号',
@@ -117,7 +125,8 @@ it('renders the session timeline from records', () => {
 it('shows an empty state when nothing was redacted', () => {
   const records = createRecordStore(null)
   render(<PrivacyView sessionId="s1" t={t} records={records} />)
-  expect(document.body.textContent).toContain('这个会话还没有脱敏动作。')
+  expect(document.body.textContent).toContain('本会话还没有脱敏动作')
+  expect(document.body.textContent).toContain('一键脱敏')
 })
 
 it('merges host seam counts and never shows their text', async () => {
