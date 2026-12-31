@@ -998,11 +998,13 @@ body[data-ds-dark-theme] .dshgb-bar {
   font-size: 13px;
   line-height: 1.55;
 }
-/* No max-width: the host's own views (轨迹) fill the pane at any width, and a
-   centred fixed column reads as a different product bolted into the tab. The
-   inner box exists only to group content; it inherits the full width. */
+/* A reading column: full width on narrow panes, centred at the gateway's own
+   chat-content width on wide ones, so cards and the flow never stretch across
+   the whole tab. */
 .dshgb-privacy-inner {
   width: 100%;
+  max-width: var(--dsh-chat-content-width, 920px);
+  margin: 0 auto;
 }
 /* One card style for every block on the Privacy tab: overview, flow and the gateway card. */
 .dshgb-pcard {
